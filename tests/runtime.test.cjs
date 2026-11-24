@@ -125,10 +125,11 @@ test('foreground results are activated after creation, without entering the back
   assert.equal(bg.calls[1].active, true);
   assert.equal(bg.calls[1].id, 2);
 });
-// `created` is what tabs.onCreated reports; `current` is what tabs.get returns once the tab is activated.
-async function openFocusedTab(created, current = created) {
+// `created` is what tabs.onCreated reports; `current` is what tabs.get returns once the tab is activated;
+// `settled` is what the active-tab query finds just before focus would be handed back.
+async function openFocusedTab(created, current = created, settled = current) {
   const bg = background();
-  bg.run(`chrome.tabs.get = async () => (${JSON.stringify(current)}); chrome.tabs.query = async () => [${JSON.stringify(current)}];`);
+  bg.run(`chrome.tabs.get = async () => (${JSON.stringify(current)}); chrome.tabs.query = async () => [${JSON.stringify(settled)}];`);
   bg.events.activated({ tabId: 1, windowId: 1 });
   bg.events.created({ windowId: 1, active: true, ...created });
   bg.events.activated({ tabId: created.id, windowId: 1 });
@@ -144,6 +145,17 @@ for (const tab of [{ id: 7, pendingUrl: 'chrome://newtab/', url: '' }, { id: 7, 
 }
 test('a + button tab keeps focus when its URL appears only after creation', async () => {
   assert.deepEqual(await openFocusedTab({ id: 7, url: '' }, { id: 7, url: '', pendingUrl: 'chrome://newtab/' }), []);
+});
+for (const tab of [{ id: 7, pendingUrl: 'chrome://settings/', url: '' }, { id: 7, url: 'brave://settings/' },
+  { id: 7, pendingUrl: 'chrome://extensions/' }, { id: 7, url: 'brave://extensions/?id=abc' }, { id: 7, url: 'edge://history/' },
+  { id: 7, url: 'chrome://downloads/' }, { id: 7, url: 'about:preferences' }, { id: 7, url: 'about:addons' },
+  { id: 7, url: 'view-source:https://example.org/' }, { id: 7, url: 'chrome-extension://abcdef/options.html' }]) {
+  test(`a browser page opened from the menu keeps focus: ${tab.pendingUrl || tab.url}`, async () => {
+    assert.deepEqual(await openFocusedTab(tab), []);
+  });
+}
+test('a Settings tab keeps focus when its URL arrives only after it is activated', async () => {
+  assert.deepEqual(await openFocusedTab({ id: 7, url: '' }, { id: 7, url: '' }, { id: 7, url: 'about:blank', pendingUrl: 'brave://settings/' }), []);
 });
 test('a link opened in a focused new tab still returns focus to the reading tab', async () => {
   assert.deepEqual(await openFocusedTab({ id: 7, pendingUrl: 'https://example.org/next', openerTabId: 1 }), [{ id: 1, active: true }]);
@@ -167,15 +179,19 @@ test('an explicit foreground result keeps focus when the browser reports it as a
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.deepEqual(bg.calls.filter(call => call.active === true), [{ id: 2, active: true }]);
 });
-test('only browser New Tab pages are exempt from background forcing', () => {
+test('only browser and extension pages are exempt from background forcing', () => {
   const bg = background();
   for (const url of ['chrome://newtab/', 'chrome://new-tab-page/', 'chrome://new-tab-page-third-party/', 'edge://newtab/',
-    'brave://newtab/', 'chrome-search://local-ntp/local-ntp.html', 'about:newtab', 'about:home', 'about:privatebrowsing']) {
-    assert.equal(bg.run(`isNewTabPage(${JSON.stringify(url)})`), true, url);
+    'brave://newtab/', 'chrome-search://local-ntp/local-ntp.html', 'about:newtab', 'about:home', 'about:privatebrowsing',
+    'chrome://settings/', 'brave://settings/search', 'BRAVE://EXTENSIONS/', 'chrome://extensions/', 'vivaldi://settings/',
+    'opera://settings/', 'about:preferences#privacy', 'about:addons', 'about:config', 'view-source:https://example.org/',
+    'chrome-extension://abcdef/options.html', 'moz-extension://0d1f/options.html']) {
+    assert.equal(bg.run(`isBrowserPage(${JSON.stringify(url)})`), true, url);
   }
-  for (const url of ['about:blank', 'chrome://settings/', 'chrome://newtabs/', 'about:homepage', 'https://newtab.example/',
-    'https://example.org/?u=chrome://newtab/', '', null]) {
-    assert.equal(bg.run(`isNewTabPage(${JSON.stringify(url)})`), false, String(url));
+  for (const url of ['about:blank', 'about:blank#blocked', 'about:srcdoc', 'about:', 'https://settings.example/',
+    'https://example.org/?u=chrome://settings/', 'http://brave.com/extensions/', 'chrome:settings', 'file:///C:/page.html',
+    'data:text/html,hi', 'javascript:void(0)', '', null]) {
+    assert.equal(bg.run(`isBrowserPage(${JSON.stringify(url)})`), false, String(url));
   }
 });
 test('focus history stays separate for each browser window', () => {

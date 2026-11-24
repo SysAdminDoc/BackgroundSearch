@@ -147,7 +147,16 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await delay(500);
   assert.match(await activeTabUrl(), /^chrome:\/\/(newtab|new-tab-page)\/$/, 'The New Tab page was pushed into the background');
   passed('A New Tab page the browser opens keeps focus');
-  for (const extra of context.pages()) if (/^chrome:\/\/(newtab|new-tab-page)\/|\/next$/.test(extra.url())) await extra.close();
+  for (const url of ['chrome://settings/', 'chrome://extensions/']) {
+    await page.bringToFront();
+    await waitFor(async () => await activeTabUrl() === origin + '/', 'The reading page did not come back to the front');
+    await browserSession.send('Target.createTarget', { url });
+    await waitFor(async () => (await activeTabUrl()).startsWith(url), `${url} never became the active tab`);
+    await delay(500);
+    assert.ok((await activeTabUrl()).startsWith(url), `${url} was pushed into the background`);
+  }
+  passed('Settings and Extensions pages the browser opens keep focus');
+  for (const extra of context.pages()) if (/^chrome:\/\/(newtab|new-tab-page|settings|extensions)\/|\/next$/.test(extra.url())) await extra.close();
   await browserSession.detach();
   await worker.evaluate(() => loadSettings());
   assert.equal(await worker.evaluate(() => parseBang('!yt tabs').engine.id), 'youtube');

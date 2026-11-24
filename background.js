@@ -120,15 +120,17 @@ function shouldForceBackground(url) {
   return settings.bgTabsEnabled !== shiftHeld;
 }
 
-// The browser's own New Tab page (the + button, Ctrl+T) is a tab the user asked to look at.
-const NEW_TAB_PAGE = /^(?:(?:chrome|edge|brave|opera|vivaldi):\/\/(?:newtab|new-tab-page|new-tab-page-third-party|startpage|startpageshared|vivaldi-webui\/startpage)(?=[/?#]|$)|chrome-search:\/\/local-ntp\/|about:(?:newtab|home|privatebrowsing)(?=[?#]|$))/i;
+// The browser's own pages (New Tab, Settings, Extensions, History, Downloads, view-source, about:preferences)
+// and extension pages only open in front because the user asked for them, so they keep focus.
+// about:blank and about:srcdoc stay out: Firefox starts a link's new tab on about:blank.
+const BROWSER_PAGE = /^(?:(?:chrome|brave|edge|opera|vivaldi|chrome-search|chrome-extension|moz-extension):\/\/|view-source:|about:(?!(?:blank|srcdoc)(?:[?#]|$))[a-z])/i;
 
-function isNewTabPage(url) {
-  return typeof url === "string" && NEW_TAB_PAGE.test(url);
+function isBrowserPage(url) {
+  return typeof url === "string" && BROWSER_PAGE.test(url);
 }
 
 function shouldPushTabBack(url) {
-  return !isNewTabPage(url) && shouldForceBackground(url);
+  return !isBrowserPage(url) && shouldForceBackground(url);
 }
 
 api.tabs.onActivated.addListener((activeInfo) => {
@@ -141,7 +143,10 @@ api.tabs.onActivated.addListener((activeInfo) => {
         setTimeout(async () => {
           try {
             const [active] = await api.tabs.query({ active: true, windowId: activeInfo.windowId });
-            if (active?.id === activeInfo.tabId) await api.tabs.update(previous, { active: true });
+            // A browser page can still be loading when it's activated; by now its URL has usually arrived.
+            if (active?.id === activeInfo.tabId && !isBrowserPage(active.pendingUrl || active.url)) {
+              await api.tabs.update(previous, { active: true });
+            }
           } catch (error) { console.error('Could not restore the previous tab', error); }
         }, 50);
       }

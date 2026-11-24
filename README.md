@@ -71,7 +71,7 @@ The separate Firefox package requires **Firefox 142 or newer**. Extract it, open
 
 With YouTube enabled, `bs !yt browser tabs` chooses YouTube. `bs !gh browser tabs` chooses GitHub when enabled. Engine-name prefixes also work. Hold Shift on a normal web page to invert the default foreground/background behavior. An explicit site rule still wins.
 
-A New Tab page you open with the + button or Ctrl+T always stays in front. The background-tab toggle is on initially. Context-menu search is on with Google selected. Quick Menu, Search All and middle-click capture start off.
+Browser pages you open yourself always stay in front. That covers a New Tab page from the + button or Ctrl+T, plus Settings, Extensions, History, Downloads and extension options pages. The background-tab toggle is on initially. Context-menu search is on with Google selected. Quick Menu, Search All and middle-click capture start off.
 
 ![BackgroundSearch side panel with local search history](assets/screenshots/sidepanel.png)
 

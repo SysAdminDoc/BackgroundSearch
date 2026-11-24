@@ -88,6 +88,20 @@ try {
   report.newTabUrl = await selectedUrl();
   assert.match(report.newTabUrl, /^about:(newtab|home)$/, 'The + button tab was pushed into the background');
   report.checks.push('A tab opened with the + button keeps focus in Firefox');
+  // Settings from the menu reuses an empty tab, so start from the reading page as a reader would.
+  await inChrome("w.gBrowser.selectedTab = w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", ['http://fixture.test/']);
+  await delay(300);
+  await inChrome('w.openPreferences();');
+  await delay(1200);
+  report.settingsUrl = await selectedUrl();
+  assert.match(report.settingsUrl, /^about:preferences/, 'The Settings tab was pushed into the background');
+  await inChrome("w.gBrowser.selectedTab = w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", ['http://fixture.test/']);
+  await delay(300);
+  await inChrome("w.BrowserAddonUI ? w.BrowserAddonUI.openAddonsMgr('addons://list/extension') : w.BrowserOpenAddonsMgr('addons://list/extension');");
+  await delay(1200);
+  report.addonsUrl = await selectedUrl();
+  assert.match(report.addonsUrl, /^about:addons/, 'The Add-ons tab was pushed into the background');
+  report.checks.push('Settings and Add-ons opened from the menu keep focus in Firefox');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

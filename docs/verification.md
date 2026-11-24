@@ -10,7 +10,7 @@ The secondary CRX is parsed after signing. Its RSA-SHA256 proof, embedded public
 
 ## Installed Chromium checks
 
-Tested with Chromium 151.0.7922.34 in an owned headless profile, using the actual built Chrome extension. The checks exercise engine toggles, site rules, themes, a real Quick Menu click, foreground targeting, disabling middle-click capture on an already-open page, settings export and malformed import handling. A real click on a link that opens its own tab has to leave the reading page in front, while a New Tab page opened by the browser has to keep focus. The narrow side panel is exercised with search history, clearing and live engine changes.
+Tested with Chromium 151.0.7922.34 in an owned headless profile, using the actual built Chrome extension. The checks exercise engine toggles, site rules, themes, a real Quick Menu click, foreground targeting, disabling middle-click capture on an already-open page, settings export and malformed import handling. A real click on a link that opens its own tab has to leave the reading page in front, while a New Tab page, Settings and Extensions opened by the browser have to keep focus. The narrow side panel is exercised with search history, clearing and live engine changes.
 
 The local fixture supplies demonstration text. A loopback proxy blocks outgoing provider traffic, and intercepted requests get a local response from the harness. Search destination URLs are checked through the browser's tab API. Live provider results and signed-in accounts weren't tested.
 
@@ -18,7 +18,7 @@ Run `npm ci`, `npx playwright install chromium`, `python -B build_extension.py`,
 
 ## Installed Firefox checks
 
-Tested with Firefox 157.0.1 and Mozilla geckodriver in a separate headless profile. The actual Firefox package installs temporarily as `backgroundsearch@sysadmindoc.com`. Its popup loads all presets, saves settings, receives engine data from the background, opens an encoded search URL and rejects a disabled provider. The suite also clicks a link that opens a new tab and runs the command behind the + button. The link's tab must stay behind the page, and the New Tab page must stay in front.
+Tested with Firefox 160.0.1 and Mozilla geckodriver in a separate headless profile. The actual Firefox package installs temporarily as `backgroundsearch@sysadmindoc.com`. Its popup loads all presets, saves settings, receives engine data from the background, opens an encoded search URL and rejects a disabled provider. The suite also clicks a link that opens a new tab, runs the command behind the + button, and opens Settings and Add-ons the way the menu does. The link's tab must stay behind the page. The New Tab, Settings and Add-ons pages must stay in front.
 
 Run `npm run test:firefox` after installing Firefox and geckodriver. Set `FIREFOX_BINARY` or `GECKODRIVER_BINARY` if they aren't in the standard locations. This lane also blocks outside traffic and retains its review capture locally.
 
