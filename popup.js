@@ -257,6 +257,8 @@ function whyNotSaved(error) {
   if (/MAX_WRITE_OPERATIONS/.test(reason)) return "Not saved. The browser limits how often settings can change. Wait a minute, then try again.";
   if (!/quota/i.test(reason)) return "Not saved. Close this window, open it again and retry.";
   const lists = { customEngines: "custom engines", siteRules: "site rules", engineGroups: "engine groups" };
+  const oversized = Object.keys(lists).find((key) => (settings[key] || []).some((entry) => JSON.stringify(entry).length > PART_BYTES));
+  if (oversized) return `Not saved. One of your ${lists[oversized]} is too long.`;
   const length = (key) => JSON.stringify(settings[key] || []).length;
   const longest = Object.keys(lists).sort((a, b) => length(b) - length(a))[0];
   return `Not saved. Your ${lists[longest]} take up too much space. Export your settings, then remove some.`;
