@@ -1078,6 +1078,27 @@ test('a bookmark that loads late under another one never comes back to the front
   view.bg.events.linkTarget({ tabId: 9, sourceTabId: 8, url: 'https://a.example/' });
   await view.endsOn(8);
 });
+for (const [what, late] of [['opened under another one and was then picked', 8], ['opened over another one and was then left', 7]]) {
+  test(`a new tab that ${what} counts by when it came to the front`, async () => {
+    const view = openWindow({ firefox: true }), top = 15 - late;
+    // Firefox opens both in the background, then selects one.
+    for (const id of late === 8 ? [7, 8] : [8, 7]) {
+      view.add(id, `https://example.com/${id}`);
+      view.bg.events.created({ id, windowId: 1, active: false, url: 'about:blank' });
+    }
+    view.select(late);
+    view.select(top);
+    if (late === 8) { view.load(8, OTHER); await new Promise(resolve => setTimeout(resolve, 150)); }
+    view.load(top, PAGE);
+    await settle();
+    view.add(9, 'https://a.example/');
+    view.bg.events.created({ id: 9, windowId: 1, active: false, url: 'about:blank' });
+    view.select(9);
+    if (late === 7) { view.load(7, OTHER); await new Promise(resolve => setTimeout(resolve, 120)); }
+    view.bg.events.linkTarget({ tabId: 9, sourceTabId: top, url: 'https://a.example/' });
+    await view.endsOn(top);
+  });
+}
 test('a tab the user leaves while the script is starting is not the one links go back to', async () => {
   const view = openWindow({ cold: true });
   view.add(2, OTHER);

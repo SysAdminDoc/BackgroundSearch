@@ -250,6 +250,9 @@ api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
   if (opened && !opened.activated) {
     opened.activated = true;
     opened.windowId = windowId;
+    // Keep the list in the order the tabs came to the front, which isn't always the order they opened in.
+    newTabs.delete(tabId);
+    newTabs.set(tabId, opened);
     // Startup can note this tab as the one in front before its own events arrive.
     if (lastActiveTabs.get(windowId) === tabId) lastActiveTabs.delete(windowId);
     // A script that just woke up doesn't know which tab was in front. Firefox says so here, and in Chromium a
