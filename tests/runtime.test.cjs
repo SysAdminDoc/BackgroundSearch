@@ -496,7 +496,8 @@ async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
   const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [];
   let changed;
   const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
-    append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); },
+    append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); }, focus() { document.focused = this; },
+    insertBefore(item, next) { this.children.splice(this.children.indexOf(next), 0, item); },
     replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
@@ -508,7 +509,7 @@ async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
     setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s', icon: 'data:image/png;base64,' }] }) });
   runScripts(ctx, 'store.js', 'popup.js');
   await settle();
-  return { nodes, timers, did, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
+  return { nodes, timers, did, focused: () => document.focused, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
     toast: () => document.toast.children.map(child => child.textContent || child).join(' '),
     async click(node, name = 'click', event = {}) { await node.on[name](event); await settle(); },
     async savedElsewhere(items) { await chrome.storage.sync.set(items); await settle(); },
@@ -570,6 +571,24 @@ test('grouping Search All results is on until it is turned off, and Reset turns 
   assert.equal(page.nodes.groupResults.checked, false);
   await page.click(page.nodes.resetFeatures);
   assert.deepEqual([page.saved().groupResults, page.nodes.groupResults.checked], [true, true]);
+});
+test('engines can be moved without dragging, and the pressed button keeps focus', async () => {
+  const page = await settingsPage(MY_SETTINGS);
+  const order = () => page.nodes.engineList.children.map(row => row.dataset.engineId);
+  const button = (id, step) => page.nodes.engineList.children[order().indexOf(id)].children.find(node => node.dataset.step == step);
+  assert.deepEqual(order(), ['custom_1', 'google']);
+  await page.click(button('custom_1', 1));
+  assert.deepEqual([order(), page.saved().engineOrder], [['google', 'custom_1'], ['google', 'custom_1']]);
+  assert.equal(page.focused(), button('custom_1', 1));
+  assert.equal(page.nodes.engineMoved.textContent, 'Kagi is now 2 of 2');
+  await page.click(button('custom_1', 1));
+  assert.deepEqual(order(), ['google', 'custom_1'], 'the last engine has nowhere to go');
+  await page.click(button('custom_1', -1));
+  assert.deepEqual(order(), ['custom_1', 'google']);
+  assert.equal(page.focused(), button('custom_1', -1));
+  assert.equal(page.nodes.engineMoved.textContent, 'Kagi is now 1 of 2');
+  await page.click(page.nodes.filterInput, 'input', { target: { value: 'kag' } });
+  assert.equal(button('custom_1', 1), undefined, 'a filtered list has no order to change');
 });
 test('the address-bar engine can be chosen from the enabled ones', async () => {
   const page = await settingsPage({ customEngines: MY_SETTINGS.customEngines, enabledEngines: ['google', 'custom_1'] }), choice = () => page.nodes.omniboxEngine;

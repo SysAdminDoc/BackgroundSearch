@@ -6,7 +6,7 @@ Start with the [installation steps](../README.md#install-in-a-few-minutes). An o
 
 Open the toolbar popup and filter the list by name. If you'd like more room, **Open in a tab** at the bottom shows the same settings on a full page. Enabling an engine adds it to the right-click menu and optional Quick Menu. The BG button keeps results in a background tab. Click it to cycle through FG (foreground tab), WIN (new window), then BG again.
 
-Drag an engine row to change its order. Filtering temporarily disables dragging. For named submenus, open **Tab behavior, appearance and site rules**, add a group, then assign engines using the dropdown on each row. Groups affect the right-click menu, not Quick Menu's compact layout.
+Drag an engine row to change its order, or use its arrow buttons. Filtering turns both off until you clear the filter. For named submenus, open **Tab behavior, appearance and site rules**, add a group, then assign engines using the dropdown on each row. Groups affect the right-click menu, not Quick Menu's compact layout.
 
 Address-bar searches (`bs`, a space, then your words) and clipboard search use the first enabled engine. To use another one, choose it next to **Address bar** under **Tab behavior, appearance and site rules**.
 

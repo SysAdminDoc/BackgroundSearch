@@ -195,7 +195,7 @@
   .toggle-switch {
     position: relative;
     width: 36px;
-    height: 20px;
+    height: 24px;
     flex-shrink: 0;
     cursor: pointer;
   }
@@ -205,7 +205,7 @@
 
   .toggle-track {
     position: absolute;
-    inset: 0;
+    inset: 2px 0;
     background: var(--surface1);
     border-radius: 10px;
     transition: background 0.2s;
@@ -215,7 +215,7 @@
 
   .toggle-thumb {
     position: absolute;
-    top: 2px;
+    top: 4px;
     left: 2px;
     width: 16px;
     height: 16px;
@@ -348,9 +348,25 @@
     color: var(--text);
   }
 
+  .move-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--subtext0);
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .move-btn:hover { background: var(--surface0); color: var(--text); }
+  .for-readers { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
   .delete-btn {
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     border: none;
     border-radius: 4px;
     background: transparent;
@@ -616,6 +632,9 @@
   }
 
   input, select { min-width: 0; }
+  /* Small targets are hard to hit with a finger or an unsteady hand. */
+  button, select { min-height: 24px; min-width: 24px; }
+  .footer a { padding: 5px 0; }
   button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .header { padding: 16px; }
   .header-text h1 { font-size: 17px; }
@@ -705,6 +724,7 @@
     </div>
     <p class="compact-note">BG keeps this page open. Click the badge to change where an engine opens.</p>
     <div class="engine-list" id="engineList"></div>
+    <div class="for-readers" id="engineMoved" role="status"></div>
     <div style="display:flex;gap:6px;margin-top:6px">
       <button class="add-engine-btn" id="toggleAddEngine" style="flex:1;margin-top:0">+ Add custom engine</button>
       <button class="add-engine-btn" id="toggleOpenSearch" style="flex:1;margin-top:0">+ Import OpenSearch</button>

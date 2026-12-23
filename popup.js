@@ -224,6 +224,19 @@ function renderEngines(filter = "") {
     toggleSwitch.append(checkbox, track, thumb);
     row.appendChild(toggleSwitch);
 
+    if (!lower) {
+      for (const [step, sign, where] of [[-1, "↑", "up"], [1, "↓", "down"]]) {
+        const button = document.createElement("button");
+        button.className = "move-btn";
+        button.dataset.step = step;
+        button.title = `Move ${where}`;
+        button.setAttribute("aria-label", `Move ${engine.name} ${where}`);
+        button.textContent = sign;
+        button.addEventListener("click", () => moveEngine(engine.id, step));
+        row.insertBefore(button, toggleSwitch);
+      }
+    }
+
     badge.addEventListener("click", () => cycleEngineTarget(engine.id));
 
     if (isCustom) {
@@ -505,7 +518,7 @@ function showToast(msg, isError, undo) {
   if (undo) {
     const button = document.createElement("button");
     button.textContent = "Undo";
-    button.style.cssText = "margin-left:10px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;";
+    button.style.cssText = "margin-left:10px;padding:0 4px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;";
     button.addEventListener("click", undo, { once: true });
     toast.appendChild(button);
   }
@@ -670,6 +683,16 @@ async function cycleEngineTarget(id) {
 }
 
 // Drag-to-Reorder
+
+async function moveEngine(id, step) {
+  const ordered = getOrderedEngines(), place = ordered.findIndex((e) => e.id === id) + step;
+  if (!ordered[place]) return;
+  await reorderEngine(id, ordered[place].id);
+  // The list was drawn again. Stay on the same button, and tell a screen reader where the engine is now.
+  const row = document.getElementById("engineList").children[place];
+  [...row.children].find((node) => Number(node.dataset.step) === step).focus();
+  document.getElementById("engineMoved").textContent = `${ordered[place - step].name} is now ${place + 1} of ${ordered.length}`;
+}
 
 async function reorderEngine(fromId, toId) {
   const ordered = getOrderedEngines().map((e) => e.id);

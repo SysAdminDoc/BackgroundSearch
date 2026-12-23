@@ -69,14 +69,16 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   context.on('page', page => page.on('pageerror', error => report.pageErrors.push({ url: page.url(), message: error.message })));
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
-  // The browser reuses an open settings tab, so this goes before the page below, which has the same address.
-  const [settingsTab] = await Promise.all([context.waitForEvent('page'), worker.evaluate(() => chrome.runtime.openOptionsPage())]);
+  // The browser reuses a blank tab, or a settings tab that's already open. So this goes before the page below, which has the same address.
+  await worker.evaluate(() => chrome.runtime.openOptionsPage());
+  let settingsTab;
+  await waitFor(() => settingsTab = context.pages().find(page => page.url() === `${extensionOrigin}/popup.html`), 'Settings did not open in a tab');
   await settingsTab.setViewportSize({ width: 1100, height: 700 });
   await settingsTab.locator('[data-engine-id="pubmed"]').waitFor();
   assert.equal(await settingsTab.evaluate(() => [document.getElementById('engineList'), document.body].some(box => box.scrollHeight > box.clientHeight)), false, 'Settings scroll inside themselves in a tab');
   assert.equal(await settingsTab.locator('#openInTab').isVisible(), false);
   await screenshot(settingsTab, 'settings-tab');
-  await settingsTab.close();
+  await settingsTab.goto('about:blank');
   passed('Settings open in a tab, where the engine list has no scroll bar of its own');
   const popup = await context.newPage();
   // Playwright can't open the toolbar popup itself, so this tab is told it isn't one.
@@ -107,6 +109,28 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await popup.locator('#addSiteRuleBtn').click();
   await waitFor(async () => await popup.locator('#siteRuleList .rule-row').count() === 1, 'The site rule was not added');
   await screenshot(popup, 'advanced-settings');
+  await popup.locator('#newGroupName').fill('Dev');
+  await popup.locator('#addGroupBtn').click();
+  await popup.locator('.group-row').waitFor();
+  await popup.locator('#toggleAddEngine').click();
+  await popup.locator('#toggleOpenSearch').click();
+  const small = await popup.evaluate(() => [...document.querySelectorAll('button, select, input, summary, a')].filter(node => node.checkVisibility() && node.offsetParent)
+    .map(node => ({ what: node.id || node.className, width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height }))
+    .filter(({ width, height }) => width < 24 || height < 24));
+  assert.deepEqual(small, []);
+  assert.equal(await popup.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
+  await popup.locator('#advancedSettings summary').click();
+  await screenshot(popup, 'settings-groups');
+  await popup.locator('#advancedSettings summary').click();
+  passed('Every control in the settings is at least 24 pixels wide and high');
+  const github = () => popup.locator('#engineList .toggle-row').evaluateAll(rows => rows.findIndex(row => row.dataset.engineId === 'github'));
+  const start = await github();
+  await popup.getByRole('button', { name: 'Move GitHub up' }).press('Enter');
+  await waitFor(async () => await github() === start - 1, 'The engine did not move up');
+  await popup.locator(':focus').press('Enter');
+  await waitFor(async () => await github() === start - 2, 'The button did not keep focus');
+  assert.equal(await popup.locator('#engineMoved').textContent(), `GitHub is now ${start - 1} of 29`);
+  passed('Engines move with buttons from the keyboard, and the pressed button keeps focus');
   passed('Engine choices, themes and site rules save through their real controls');
 
   const page = await context.newPage();
