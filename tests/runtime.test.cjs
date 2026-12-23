@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '..');
 function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs = {}, action = {} } = {}) {
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
-  const calls = [];
+  const calls = [], menus = [];
   const stored = { sync, local: {} };
   const engines = fs.readFileSync(path.join(root, 'engines.json'), 'utf8');
   const storage = area => ({
@@ -30,7 +30,7 @@ function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs
     },
     webNavigation: { onCreatedNavigationTarget: event('linkTarget'), onBeforeNavigate: event('navigating'), onCommitted: event('committed') },
     windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
-    action, contextMenus: { onClicked: event('contextClick'), async removeAll() {}, create() {} },
+    action, contextMenus: { onClicked: event('contextClick'), async removeAll() { menus.length = 0; }, create(opts) { menus.push(opts); } },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
     storage: { sync: storage('sync'), local: storage('local'), onChanged: event('storage') },
   };
@@ -40,7 +40,7 @@ function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs
     structuredClone });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
   if (!cold) vm.runInContext(`ENGINES = ${engines}; settings.enabledEngines = ['google', 'youtube', 'github'];`, ctx);
-  return { ctx, calls, events, stored, run: code => vm.runInContext(code, ctx) };
+  return { ctx, calls, menus, events, stored, run: code => vm.runInContext(code, ctx) };
 }
 
 test('documented short bangs resolve enabled YouTube and GitHub engines', () => {
@@ -234,6 +234,22 @@ test('the side panel keeps a private search out of its history', async () => {
     assert.equal(nodes.searchStatus.textContent, 'Opened Google.');
     assert.equal((local.searchHistory || []).length, isPrivate ? 0 : 1);
   }
+});
+test('engine and group names show in menus the way they were typed', async () => {
+  // What a browser draws for a title: the selected text for %s, and an access key for a single &.
+  const drawn = title => title.replace(/%s/g, 'SELECTED').replace(/&(&?)/g, '$1').replace(/\p{Cf}/gu, '');
+  const customEngines = [{ id: 'custom_1', name: 'R&D 100%s', url: 'https://search.test/?q=%s' }];
+  const one = background({ cold: true, sync: { enabledEngines: ['custom_1'], customEngines } });
+  await settle();
+  assert.equal(drawn(one.menus.find(item => item.id === 'search_custom_1').title), 'Search R&D 100%s for "SELECTED"');
+  const many = background({ cold: true, sync: { enabledEngines: ['google', 'custom_1', 'github'], customEngines,
+    engineGroups: [{ id: 'grp_1', name: 'Q&A %s' }], engineGroupMap: { github: 'grp_1' } } });
+  await settle();
+  const title = id => drawn(many.menus.find(item => item.id === id).title);
+  assert.equal(title('search_custom_1'), 'R&D 100%s');
+  assert.equal(title('group_grp_1'), 'Q&A %s');
+  assert.equal(title('search_google'), 'Google');
+  assert.equal(title('bs_parent'), 'BackgroundSearch "SELECTED"');
 });
 test('POST navigation expands query and page fields without executing non-web URLs', () => {
   const bg = background();

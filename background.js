@@ -296,6 +296,12 @@ function getAllEngines() {
   return ordered;
 }
 
+// Menus read "&" as an access key and "%s" as the selected text. A name shows both as they're written.
+const WORD_JOINER = String.fromCharCode(0x2060); // Takes no space, and splits "%s" so the browser leaves it alone.
+function menuName(name) {
+  return String(name).replace(/&/g, "&&").replace(/%s/g, `%${WORD_JOINER}s`);
+}
+
 // Config snapshot for skipping redundant rebuilds
 let currentMenuConfig = null;
 
@@ -350,7 +356,7 @@ async function buildContextMenus() {
   if (enabled.length === 1) {
     api.contextMenus.create({
       id: `search_${enabled[0].id}`,
-      title: `Search ${enabled[0].name} for "%s"`,
+      title: `Search ${menuName(enabled[0].name)} for "%s"`,
       contexts: ctxs,
     });
     return;
@@ -398,14 +404,14 @@ async function buildContextMenus() {
     api.contextMenus.create({
       id: `group_${group.id}`,
       parentId: "bs_parent",
-      title: group.name,
+      title: menuName(group.name),
       contexts: ctxs,
     });
     for (const engine of grouped[group.id]) {
       api.contextMenus.create({
         id: `search_${engine.id}`,
         parentId: `group_${group.id}`,
-        title: engine.name,
+        title: menuName(engine.name),
         contexts: ctxs,
       });
     }
@@ -424,7 +430,7 @@ async function buildContextMenus() {
     api.contextMenus.create({
       id: `search_${engine.id}`,
       parentId: "bs_parent",
-      title: engine.name,
+      title: menuName(engine.name),
       contexts: ctxs,
     });
   }
