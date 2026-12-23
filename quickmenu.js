@@ -19,12 +19,11 @@
       customEngines: [],
       engineOrder: [],
     });
-    if (load !== loads) return; // The settings changed again in the meantime.
     enabled = false;
     // Asking for the engines starts the background script, so pages only do it when the menu is on.
     if (!data.quickMenu) return;
     const builtIn = await api.runtime.sendMessage({ type: 'getEngines' });
-    if (load !== loads) return;
+    if (load !== loads) return; // The settings changed again in the meantime.
     if (!Array.isArray(builtIn)) throw new Error('Could not load search engines.');
     enabledIds = data.enabledEngines;
     const custom = data.customEngines || [];

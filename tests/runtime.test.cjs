@@ -511,6 +511,20 @@ test('undo keeps what was added to the same list since then', async () => {
   assert.deepEqual(page.saved().engineGroupMap, { custom_1: 'grp_1', github: 'grp_1' });
   assert.deepEqual(page.saved().customEngines, MY_SETTINGS.customEngines);
 });
+test('undo leaves out what was removed since then and adds nothing twice', async () => {
+  const page = await settingsPage(MY_SETTINGS);
+  await page.run(`deleteCustomEngine('custom_1')`);
+  await page.run(`toggleEngine('google', false)`);
+  await page.undo();
+  assert.deepEqual(page.saved().enabledEngines, ['custom_1']);
+  await page.run('deleteSiteRule(0)');
+  await page.run(`settings.siteRules.push(${JSON.stringify(MY_SETTINGS.siteRules[0])}); save()`);
+  await page.run(`toggleEngine('google', true)`);
+  for (const on of [false, true]) await page.run(`toggleEngine('custom_1', ${on})`);
+  await page.undo();
+  assert.deepEqual(page.saved().siteRules, MY_SETTINGS.siteRules);
+  assert.deepEqual(page.saved().enabledEngines, ['google', 'custom_1'], 'a list the change never touched');
+});
 test('the storage warning does not take the Undo button away', async () => {
   const page = await settingsPage(MY_SETTINGS);
   page.run('chrome.storage.sync.getBytesInUse = async () => 100000');
