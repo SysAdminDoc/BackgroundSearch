@@ -122,14 +122,15 @@ test('background tab messages reject non-web URLs', async () => {
 });
 // Just enough of a page for the Quick Menu: it keeps the elements it's given and hands back their listeners.
 async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 'github'] }, reply = { ok: true }, wait = 0 } = {}) {
-  const page = {}, messages = [];
-  const element = tagName => ({ tagName, children: [], style: {}, on: {}, offsetWidth: 100, offsetHeight: 40,
-    classList: { add() {}, remove() {} }, setAttribute() {}, remove() {},
+  const page = {}, messages = [], keys = [];
+  const element = (tagName, classes = new Set()) => ({ tagName, children: [], style: {}, on: {}, offsetWidth: 100, offsetHeight: 40,
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) }, setAttribute() {}, remove() {},
     append(...nodes) { this.children.push(...nodes); }, appendChild(node) { this.children.push(node); },
     replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; }, contains(node) { return node === this; },
     attachShadow() { this.shadow = element('shadow'); this.shadow.getElementById = () => this.shadow.children.find(node => node.id === 'menu'); return this.shadow; } });
   const document = { ...element('document'), createElement: element, createTextNode: text => ({ text }), documentElement: element('html') };
-  const window = { innerWidth: 1000, innerHeight: 800, getSelection: () => 'css grid' };
+  const window = { innerWidth: 1000, innerHeight: 800, getSelection: () => ({ toString: () => 'css grid', rangeCount: 1, getRangeAt: () => ({ getBoundingClientRect: () => ({ width: 50, left: 20, bottom: 30 }) }) }),
+    addEventListener(name, fn) { keys.push([name, fn]); } };
   let changed, broken;
   page.failReads = () => { broken = true; };
   const chrome = { storage: { sync: { async get(defaults) { if (broken) throw new Error('No answer'); return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
@@ -138,7 +139,9 @@ async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 
   const pause = () => new Promise(resolve => setTimeout(resolve, 30));
   await pause();
   page.select = async (event = {}) => { document.on.mouseup({ isTrusted: true, button: 0, clientX: 5, clientY: 5, target: document.documentElement, ...event }); await pause(); };
+  page.key = (type, event) => { for (const [name, fn] of keys) if (name === type) fn({ isTrusted: true, target: document.documentElement, ...event }); };
   page.host = () => document.documentElement.children[0];
+  page.isOpen = () => Boolean(page.host()?.shadow.getElementById().classList.contains('show'));
   page.buttons = () => page.host()?.shadow.getElementById().children || [];
   page.press = async (button, isTrusted = true) => { await page.select({ target: page.host() }); await button.on.click({ isTrusted, stopPropagation() {} }); await pause(); };
   page.set = async settings => { Object.assign(sync, settings); changed(Object.fromEntries(Object.keys(settings).map(key => [key, { newValue: settings[key] }])), 'sync'); await pause(); };
@@ -152,6 +155,27 @@ test('the Quick Menu asks the background script for nothing while it is off, and
   await page.set({ quickMenu: true });
   await page.select();
   assert.equal(page.buttons().length, 1);
+});
+test('the Quick Menu opens when Shift comes up after a keyboard selection, and closes with Escape', async () => {
+  const page = await quickMenu();
+  page.key('keydown', { key: 'Shift' });
+  page.key('keyup', { key: 'Shift' });
+  assert.equal(page.isOpen(), false, 'Shift alone selects nothing');
+  for (const isTrusted of [false, true]) {
+    page.key('keydown', { key: 'ArrowRight', shiftKey: true, isTrusted });
+    assert.equal(page.isOpen(), false, 'the selection is still being made');
+    page.key('keyup', { key: 'Shift', isTrusted });
+    assert.equal(page.isOpen(), isTrusted, 'only the keys of the user count');
+  }
+  page.key('keydown', { key: 'c', ctrlKey: true });
+  assert.equal(page.isOpen(), true, 'copying keeps the menu');
+  page.key('keydown', { key: 'Escape' });
+  assert.equal(page.isOpen(), false);
+});
+test('the Quick Menu stays away when no engine is on', async () => {
+  const page = await quickMenu({ sync: { quickMenu: true, enabledEngines: [] } });
+  await page.select();
+  assert.equal(page.isOpen(), false);
 });
 test('turning the Quick Menu off while it is still loading keeps it off', async () => {
   const page = await quickMenu({ sync: { quickMenu: false, enabledEngines: ['google'] }, wait: 60 });

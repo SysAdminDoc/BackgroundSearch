@@ -220,6 +220,23 @@ try {
   for (let i = 0; i < 50 && !groups?.[0]?.label; i++) { await delay(100); groups = await inChrome('return w.gBrowser.tabGroups.map(group => ({ label: group.label, tabs: group.tabs.length }));'); }
   assert.deepEqual(groups, [{ label: 'BS: CSS', tabs: 2 }]);
   report.checks.push('Search All puts its results in one named tab group in Firefox');
+
+  const press = (...keys) => driver.request('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: [...keys.map(value => ({ type: 'keyDown', value })), ...keys.toReversed().map(value => ({ type: 'keyUp', value }))] }] });
+  const [SHIFT, TAB, ESCAPE, RIGHT] = ['\uE008', '\uE004', '\uE00C', '\uE014'];
+  const focusedButton = async () => { const [button] = await find('button:focus', inMenu); return button && driver.request('GET', `/element/${button}/text`); };
+  const focused = () => driver.executeSync('return document.activeElement.id || document.activeElement.localName;');
+  await press(ESCAPE);
+  assert.deepEqual(await find('.show', inMenu), []);
+  await press(SHIFT, RIGHT);
+  assert.equal((await find('.show[role="toolbar"]', inMenu)).length, 1, 'The keyboard selection did not open the Quick Menu');
+  assert.equal(await focused(), 'body');
+  await press(TAB);
+  assert.equal(await focusedButton(), 'Google');
+  await press(RIGHT);
+  assert.match(await focusedButton(), /Zoeksite/);
+  await press(ESCAPE);
+  assert.deepEqual([await find('.show', inMenu), await focused()], [[], 'body']);
+  report.checks.push('Quick Menu opens in Firefox for a keyboard selection without taking focus, and works with Tab, arrow keys and Escape');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

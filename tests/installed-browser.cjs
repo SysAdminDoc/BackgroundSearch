@@ -16,7 +16,7 @@ const fixture = `<!doctype html><html lang="en"><meta charset="utf-8"><title>A q
 const server = http.createServer((request, response) => {
   response.setHeader('Content-Type', 'text/html'); response.setHeader('Access-Control-Allow-Origin', '*');
   if (request.url === '/strict') response.setHeader('Content-Security-Policy', "img-src 'none'");
-  response.end(fixture);
+  response.end(request.url === '/keys' ? '<!doctype html><title>Keys</title><p id="selection">CSS grid layout</p><input id="notes" value="css grid"><a id="after" href="#after">Next link</a>' : fixture);
 });
 server.on('connect', (request, socket) => {
   report.blockedConnections.push(request.url);
@@ -164,8 +164,62 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   }
   assert.deepEqual(iconWidths, [32, 32, 32, 32]);
   await inspector.detach();
-  await page.goto(origin);
   passed('Quick Menu icons show on a page that forbids images');
+
+  // From the keyboard. The accessibility tree is what a screen reader gets, closed shadow root included.
+  await page.goto(`${origin}/keys`);
+  await delay(550);
+  const reader = await context.newCDPSession(page);
+  const menuNow = async () => {
+    const nodes = (await reader.send('Accessibility.getFullAXTree')).nodes.filter(node => !node.ignored);
+    const buttons = nodes.filter(node => node.role.value === 'button');
+    return { toolbar: nodes.find(node => node.role.value === 'toolbar')?.name.value, names: buttons.map(node => node.name.value),
+      on: buttons.findIndex(node => node.properties.some(({ name, value }) => name === 'focused' && value.value)) };
+  };
+  const opens = () => waitFor(async () => (await menuNow()).toolbar === 'Search the selected text', 'The keyboard selection did not open the Quick Menu');
+  const closes = () => waitFor(async () => !(await menuNow()).toolbar, 'The Quick Menu did not close');
+  const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.localName);
+  await page.evaluate(() => {
+    getSelection().selectAllChildren(document.getElementById('selection'));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+  });
+  await delay(150);
+  assert.equal((await menuNow()).toolbar, undefined, 'A page opened the Quick Menu with keys of its own');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await opens();
+  assert.equal(await focused(), 'body');
+  await page.keyboard.press('Tab');
+  const { names, on } = await menuNow();
+  assert.ok(names.length > 2 && names.every(name => name.startsWith('Search ')) && on === 0, JSON.stringify({ names, on }));
+  for (const [key, expected] of [['ArrowRight', 1], ['ArrowDown', 2], ['Home', 0], ['ArrowLeft', names.length - 1], ['ArrowRight', 0], ['ArrowUp', names.length - 1]]) {
+    await page.keyboard.press(key);
+    assert.equal((await menuNow()).on, expected, key);
+  }
+  await page.keyboard.press('Escape');
+  await closes();
+  assert.equal(await focused(), 'body');
+  const selectNotes = async () => { await page.locator('#notes').press('End'); await page.locator('#notes').press('Shift+Home'); await opens(); assert.equal(await focused(), 'notes'); };
+  await selectNotes();
+  await screenshot(page, 'quick-menu-keys');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await closes();
+  assert.equal(await focused(), 'after', 'Tab did not carry on from the text box');
+  await selectNotes();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await waitFor(async () => (await searchTabs()).some(tab => new URL(tab.url).searchParams.get('q') === 'css grid'), 'Enter on a Quick Menu button opened no search');
+  await closes();
+  assert.equal(await focused(), 'notes');
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('Shift+Home');
+  await opens();
+  await page.keyboard.press('x');
+  await closes();
+  await reader.detach();
+  passed('Quick Menu opens for a keyboard selection without taking focus, and works with Tab, arrow keys, Enter and Escape');
+  await page.goto(origin);
   await popup.locator('[data-engine-id="google"] .bg-badge').click();
   await waitFor(() => worker.evaluate(async () => (await chrome.storage.sync.get('fgEngines')).fgEngines?.includes('google')), 'Foreground choice was not saved');
   await page.bringToFront();
