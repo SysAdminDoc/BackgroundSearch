@@ -91,7 +91,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await popup.locator('#middleClickCapture').locator('..').click();
   await popup.locator('#newRulePattern').fill('*.example.org');
   await popup.locator('#addSiteRuleBtn').click();
-  assert.equal(await popup.locator('#siteRuleList .rule-row').count(), 1);
+  await waitFor(async () => await popup.locator('#siteRuleList .rule-row').count() === 1, 'The site rule was not added');
   await screenshot(popup, 'advanced-settings');
   passed('Engine choices, themes and site rules save through their real controls');
 
