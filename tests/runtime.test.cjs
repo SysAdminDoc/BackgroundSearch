@@ -248,6 +248,10 @@ test('a failed save names the list to shorten', () => {
   assert.match(why('Resource::kQuotaBytes quota exceeded'), /custom engines take up too much space/);
   run(`settings.siteRules = Array(200).fill({ pattern: '*.example.org', type: 'glob', action: 'bg' })`);
   assert.match(why('QuotaExceededError: storage.sync API call exceeded its quota limitations.'), /site rules take up too much space/);
+  run(`settings.customEngines[0].name = '検'.repeat(2800); settings.siteRules = Array.from({ length: 200 }, (_, i) => ({ pattern: 'site-' + i + '.example.org', type: 'exact', action: 'bg' }))`);
+  assert.match(why('Resource::kQuotaBytesPerItem quota exceeded'), /One of your custom engines is too long/);
+  run(`settings.customEngines[0].name = 'x'.repeat(7300)`);
+  assert.match(why('Resource::kQuotaBytes quota exceeded'), /Your site rules take up too much space/);
   run(`settings.customEngines[0].url += 'x'.repeat(9000)`);
   assert.match(why('Resource::kQuotaBytesPerItem quota exceeded'), /One of your custom engines is too long/);
   assert.match(why('This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.'), /Wait a minute/);

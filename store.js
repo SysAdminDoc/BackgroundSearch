@@ -5,6 +5,10 @@
 
 const PART_BYTES = 7000; // Browsers count some characters as more than they take up here, so leave some room.
 
+function bytesOf(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
 async function readSynced(area, defaults) {
   const stored = await area.get(null);
   const settings = {};
@@ -39,7 +43,7 @@ function splitIntoParts(value) {
   const parts = [isList ? [] : {}];
   let size = 0;
   for (const entry of isList ? value : Object.entries(value)) {
-    const bytes = new TextEncoder().encode(JSON.stringify(entry)).length + 1;
+    const bytes = bytesOf(entry) + 1;
     if (size && size + bytes > PART_BYTES) { parts.push(isList ? [] : {}); size = 0; }
     if (isList) parts.at(-1).push(entry);
     else parts.at(-1)[entry[0]] = entry[1];
