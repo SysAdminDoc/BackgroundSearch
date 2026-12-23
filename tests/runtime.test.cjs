@@ -919,6 +919,27 @@ test('a new tab the script sees in front before hearing about it still goes behi
   view.link(7, PAGE, 1);
   await view.endsOn(1);
 });
+test('a bookmark that loads late under another one never comes back to the front', async () => {
+  const view = openWindow();
+  view.open(7, PAGE);
+  view.open(8, OTHER);
+  view.load(8, OTHER, 'auto_bookmark');
+  await view.endsOn(8);
+  view.open(9, 'https://a.example/', 8);
+  view.load(7, PAGE, 'auto_bookmark');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  view.bg.events.linkTarget({ tabId: 9, sourceTabId: 8, url: 'https://a.example/' });
+  await view.endsOn(8);
+});
+test('a tab the user leaves while the script is starting is not the one links go back to', async () => {
+  const view = openWindow({ cold: true });
+  view.add(2, OTHER);
+  view.leaveNext = 2;
+  await settle();
+  assert.equal(view.front, 2);
+  view.link(7, PAGE, 2);
+  await view.endsOn(2);
+});
 test('moving to another tab while a new one is undecided leaves later links going back to that tab', async () => {
   const view = openWindow({ sync: RULE('fg') });
   view.open(5, 'chrome://newtab/');

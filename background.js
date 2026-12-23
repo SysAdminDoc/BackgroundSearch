@@ -291,8 +291,14 @@ async function placeNewTab(tabId, windowId, opened, shift, byUser, address) {
   const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift)
     || (!opened.fromOutside && await isPickedFromList(opened.opener ?? previous));
   if (newTabs.get(tabId) !== opened) return; // The user closed or left it in the meantime.
-  if (stays) lastActiveTabs.set(windowId, tabId);
-  else if (covered) lastActiveTabs.set(windowId, previous);
+  if (stays) {
+    lastActiveTabs.set(windowId, tabId);
+    // Older tabs that are still being decided are underneath this one now, and no longer compete for the front.
+    for (const [id, other] of newTabs) {
+      if (id === tabId) break;
+      if (other.windowId === windowId) newTabs.delete(id);
+    }
+  } else if (covered) lastActiveTabs.set(windowId, previous);
   else await api.tabs.update(previous, { active: true });
 }
 
@@ -783,8 +789,8 @@ async function init(doMigrate) {
   if (doMigrate) await migrateSettings();
   try {
     const tabs = await api.tabs.query({ active: true });
-    // A new tab that hasn't been decided yet isn't the one being read.
-    for (const tab of tabs) if (!newTabs.has(tab.id)) lastActiveTabs.set(tab.windowId, tab.id);
+    // A new tab that hasn't been decided yet isn't the one being read, and an event says more than this answer does.
+    for (const tab of tabs) if (!newTabs.has(tab.id) && !lastActiveTabs.has(tab.windowId)) lastActiveTabs.set(tab.windowId, tab.id);
   } catch {}
   await loadSettings();
 }
