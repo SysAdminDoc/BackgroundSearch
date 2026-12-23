@@ -427,7 +427,7 @@ test('POST navigation expands query and page fields without executing non-web UR
 
 function popup() {
   const node = { addEventListener() {} };
-  const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name } }, URL, URLSearchParams, console,
+  const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
     document: { getElementById() { return node; }, querySelectorAll() { return []; } },
     fetch: () => new Promise(() => {}) });
   runScripts(ctx, 'store.js', 'popup.js');
@@ -436,13 +436,15 @@ function popup() {
 // The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
 async function settingsPage(stored, { firefox, hash = '' } = {}) {
   const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [];
+  let changed;
   const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
     append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); },
     replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
   const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }) },
-    tabs: { async create({ url }) { did.push(url); } }, storage: { sync: area,
+    tabs: { async create({ url }) { did.push(url); } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
+    sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
   const ctx = vm.createContext({ chrome, document, location: { hash }, window: { close() { did.push('closed'); } }, URL, structuredClone, TextEncoder, console, clearTimeout() {},
     setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
@@ -451,6 +453,7 @@ async function settingsPage(stored, { firefox, hash = '' } = {}) {
   return { nodes, timers, did, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
     toast: () => document.toast.children.map(child => child.textContent || child).join(' '),
     async click(node, name = 'click', event = {}) { await node.on[name](event); await settle(); },
+    async savedElsewhere(items) { await chrome.storage.sync.set(items); await settle(); },
     undo() { return this.click(document.toast.children[1]); } };
 }
 const MY_SETTINGS = { quickMenu: true, themeMode: 'light', bgTabsEnabled: false,
@@ -510,6 +513,16 @@ test('undo keeps what was added to the same list since then', async () => {
   assert.deepEqual(page.saved().enabledEngines, ['google', 'custom_1', 'github']);
   assert.deepEqual(page.saved().engineGroupMap, { custom_1: 'grp_1', github: 'grp_1' });
   assert.deepEqual(page.saved().customEngines, MY_SETTINGS.customEngines);
+});
+test('settings changed in another window are kept by this one', async () => {
+  const page = await settingsPage(MY_SETTINGS), bing = { id: 'custom_2', name: 'Bing', url: 'https://bing.com/search?q=%s', color: '#fff' };
+  await page.run('deleteSiteRule(0)');
+  await page.savedElsewhere({ customEngines: [...MY_SETTINGS.customEngines, bing], themeMode: 'dark', searchEnabled: false });
+  assert.equal(page.nodes.searchEnabled.checked, false);
+  await page.click(page.nodes.quickMenu, 'change', { target: { checked: false } });
+  await page.undo();
+  assert.deepEqual(page.saved().customEngines, [...MY_SETTINGS.customEngines, bing]);
+  assert.deepEqual([page.saved().themeMode, page.saved().quickMenu, page.saved().siteRules], ['dark', false, MY_SETTINGS.siteRules]);
 });
 test('undo leaves out what was removed since then and adds nothing twice', async () => {
   const page = await settingsPage(MY_SETTINGS);

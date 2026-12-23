@@ -267,9 +267,21 @@ function whyNotSaved(error) {
 const SYNC_QUOTA = 102400;
 const SYNC_WARN_THRESHOLD = 0.8;
 
+let saving = 0;
+
+// The import tab stays open while settings change in the popup. Saving from it must not bring the old ones back.
+api.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== "sync" || saving) return;
+  const stored = await readSynced(api.storage.sync, DEFAULTS);
+  if (saving || JSON.stringify(stored) === JSON.stringify(settings)) return;
+  settings = stored;
+  showSettings();
+});
+
 async function save() {
+  saving++;
   try {
-    await writeSynced(api.storage.sync, settings);
+    await writeSynced(api.storage.sync, settings).finally(() => { saving--; });
   } catch (err) {
     console.error('Settings were not saved', err);
     const message = whyNotSaved(err);
