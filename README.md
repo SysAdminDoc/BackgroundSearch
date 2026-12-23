@@ -35,7 +35,7 @@ Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTu
 
 ![BackgroundSearch settings with engine choices and tab controls](assets/screenshots/settings-dark.png)
 
-*Installed Chrome extension in a fresh test profile. Provider icons fall back to initials when network requests are unavailable.*
+*Installed Chrome extension in a fresh test profile.*
 
 ## Install in a few minutes
 
@@ -89,7 +89,7 @@ There is no developer-operated search service. Your selected provider receives t
 
 Settings use browser sync storage. If browser sync is enabled, its provider may sync those settings between your devices. The extension keeps engine-use timestamps locally and retains up to 50 side-panel searches in the current browser profile. Searches from a private window aren't recorded. **Clear** removes that local side-panel list.
 
-Engine icons request favicons from Google's favicon service, including the hostname of a custom engine. Don't add a private hostname if you don't want that hostname used in an icon request. Custom templates can also send the current page URL, title or hostname to your chosen provider.
+Engine icons come with the extension, so no website is asked for them. Custom templates can send the current page URL, title or hostname to your chosen provider.
 
 The extension requests tab access for tab placement and page templates, navigation events to tell a link's tab from one you opened yourself, page access for selection and modifier handling, and clipboard-read access for the explicit **Search clipboard text** action. Clipboard access can be blocked by page or browser restrictions. It isn't read automatically. [Full privacy details](docs/privacy.md) and [feature limits](docs/guide.md#feature-limits) cover the rest.
 
@@ -109,4 +109,4 @@ The builder validates both manifests, safely replaces its own `dist` directory a
 
 [Report a problem](https://github.com/SysAdminDoc/BackgroundSearch/issues) with your browser version and the steps that reproduce it. Remove private URLs and search terms before sharing a configuration file.
 
-The [concept archive](assets/concepts/README.md) holds the original artwork, a source snapshot and earlier screenshot attempts. Released under the MIT license (see [LICENSE](LICENSE)).
+The [concept archive](assets/concepts/README.md) holds the original artwork, a source snapshot and earlier screenshot attempts. Released under the MIT license (see [LICENSE](LICENSE)). Search engine names and icons belong to their owners.

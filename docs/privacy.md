@@ -15,7 +15,7 @@ BackgroundSearch is a browser extension. It doesn't operate a search server, loa
 
 A search opens the selected provider directly. That provider receives the query, ordinary browser connection information and any cookies its site normally receives. POST engines submit their configured form fields. Reverse-image search sends the image URL to the provider. BackgroundSearch doesn't upload the image itself.
 
-Engine lists and Quick Menu request icons from `https://www.google.com/s2/favicons`. Each request includes the engine's hostname, including a custom engine's hostname. Google receives normal connection information with that request, but not the address of the page you're on. When icons can't load, Settings shows colored initials and Quick Menu keeps the engine names. Avoid private hostnames in custom engines if this icon request is unsuitable for your use.
+Engine icons come with the extension, so Settings, Quick Menu and the side panel ask no website for them. A custom engine shows the first letter of its name.
 
 Importing an OpenSearch descriptor fetches the URL you enter. The target server receives that request. The extension doesn't bypass a site's cross-origin restrictions.
 

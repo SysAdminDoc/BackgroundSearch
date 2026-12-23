@@ -113,38 +113,30 @@ function renderEngines(filter = "") {
     row.draggable = !lower; // disable drag while filtering
     row.dataset.engineId = engine.id;
 
-    const initial = engine.name.charAt(0);
     const isCustom = engine.id.startsWith("custom_");
     const isFg = (settings.fgEngines || []).includes(engine.id);
     const isWin = (settings.windowEngines || []).includes(engine.id);
     const targetLabel = isWin ? "WIN" : isFg ? "FG" : "BG";
     const badgeClass = isWin ? "bg-badge win" : isFg ? "bg-badge fg" : "bg-badge";
 
-    const faviconSrc = getFaviconUrl(engine.url);
-
     const toggleLabel = document.createElement("div");
     toggleLabel.className = "toggle-label";
 
-    const fallbackIcon = document.createElement("div");
-    fallbackIcon.className = "icon";
-    fallbackIcon.style.background = engine.color || "#45475a";
-    fallbackIcon.textContent = initial;
-
-    if (faviconSrc) {
+    if (isCustom) {
+      const letter = document.createElement("div");
+      letter.className = "icon";
+      letter.style.backgroundColor = engine.color || "#89b4fa";
+      letter.textContent = engine.name.charAt(0);
+      toggleLabel.appendChild(letter);
+    } else {
       const img = document.createElement("img");
       img.className = "icon-img";
-      img.src = faviconSrc;
+      img.src = engine.icon;
+      img.alt = "";
       img.width = 20;
       img.height = 20;
       img.style.borderRadius = "4px";
-      fallbackIcon.style.display = "none";
-      img.addEventListener("error", () => {
-        img.style.display = "none";
-        fallbackIcon.style.display = "flex";
-      }, { once: true });
-      toggleLabel.append(img, fallbackIcon);
-    } else {
-      toggleLabel.appendChild(fallbackIcon);
+      toggleLabel.appendChild(img);
     }
 
     const nameSpan = document.createElement("span");
@@ -492,13 +484,6 @@ function showToast(msg, isError, undo) {
   toast.style.visibility = "visible";
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => { toast.style.opacity = "0"; toast.style.visibility = "hidden"; undoOffered = false; }, undo ? 10000 : 2500);
-}
-
-function getFaviconUrl(engineUrl) {
-  try {
-    const domain = new URL(engineUrl.replace("%s", "test")).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-  } catch { return null; }
 }
 
 function randomEngineColor() {

@@ -9,12 +9,14 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'))).ve
 const stage = path.join(root, 'dist', `BackgroundSearch-v${version}-chrome`);
 const output = path.join(root, 'test-results', `installed-${Date.now()}`);
 fs.mkdirSync(output, { recursive: true });
-const report = { version, browser: '', isolatedHeadless: true, checks: [], pageErrors: [], network: [], blockedConnections: [], destinations: [] };
+const report = { version, browser: '', isolatedHeadless: true, checks: [], pageErrors: [], network: [], outside: [], blockedConnections: [], destinations: [] };
 const fixture = `<!doctype html><html lang="en"><meta charset="utf-8"><title>A quieter way to browse</title>
 <style>body{margin:0;background:#101826;color:#e9eefb;font:18px/1.7 system-ui}main{max-width:790px;margin:65px auto;padding:0 30px}small{font-size:12px;color:#8fc2ff;letter-spacing:2px}h1{font-size:42px;line-height:1.2;margin:20px 0}p{color:#c8d5e9}a{color:#8fc2ff}.card{padding:28px;border:1px solid #354054;border-radius:12px;background:#172234;margin-top:36px}</style>
 <main><small>LOCAL DEMONSTRATION PAGE</small><h1>A quieter way to browse.</h1><p>Read an article. Look up something unfamiliar. Keep the original page right where you left it.</p><div class="card"><p>Select a topic to explore:</p><p id="selection">CSS grid layout</p><a id="new-tab" target="_blank" href="/next">Read the next page</a></div></main></html>`;
 const server = http.createServer((request, response) => {
-  response.setHeader('Content-Type', 'text/html'); response.setHeader('Access-Control-Allow-Origin', '*'); response.end(fixture);
+  response.setHeader('Content-Type', 'text/html'); response.setHeader('Access-Control-Allow-Origin', '*');
+  if (request.url === '/strict') response.setHeader('Content-Security-Policy', "img-src 'none'");
+  response.end(fixture);
 });
 server.on('connect', (request, socket) => {
   report.blockedConnections.push(request.url);
@@ -61,6 +63,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
       report.network.push({ url, method: route.request().method(), fixtureResponse: true });
       return route.fulfill({ contentType: 'text/html', body: '<title>Owned search-result fixture</title><p>Search URL received by the local test harness.</p>' });
     }
+    report.outside.push(url);
     return route.abort();
   });
   context.on('page', page => page.on('pageerror', error => report.pageErrors.push({ url: page.url(), message: error.message })));
@@ -113,6 +116,21 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   const activeAfterQuick = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0].url);
   assert.equal(activeAfterQuick, origin + '/');
   passed('Real Quick Menu click opens a provider URL and preserves the reading tab');
+  // This page's own rules forbid images. The menu's shadow root is closed, so look inside through the debugger.
+  await page.goto(`${origin}/strict`);
+  await selectText(page);
+  const inspector = await context.newCDPSession(page);
+  await inspector.send('DOM.enable');
+  const { nodes } = await inspector.send('DOM.getFlattenedDocument', { depth: -1, pierce: true });
+  const iconWidths = [];
+  for (const { nodeId } of nodes.filter(node => node.nodeName === 'IMG')) {
+    const { object } = await inspector.send('DOM.resolveNode', { nodeId });
+    iconWidths.push((await inspector.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: 'function () { return this.naturalWidth; }' })).result.value);
+  }
+  assert.deepEqual(iconWidths, [32, 32, 32, 32]);
+  await inspector.detach();
+  await page.goto(origin);
+  passed('Quick Menu icons show on a page that forbids images');
   await popup.locator('[data-engine-id="google"] .bg-badge').click();
   await waitFor(() => worker.evaluate(async () => (await chrome.storage.sync.get('fgEngines')).fgEngines?.includes('google')), 'Foreground choice was not saved');
   await page.bringToFront();
@@ -221,6 +239,8 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await waitFor(async () => (await panel.locator('.history-item').count()) === 0, 'History was not cleared');
   await screenshot(panel, 'sidepanel-empty');
   passed('Narrow side panel opens searches, records history and clears it');
+  assert.deepEqual(report.outside, []);
+  passed('The settings, Quick Menu and side panel ask no website for icons');
   // The browser's own history page lists the reading page. Ctrl+Shift+click opens an entry in front.
   const history = await context.newPage();
   await history.goto('chrome://history/');

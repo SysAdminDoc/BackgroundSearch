@@ -10,9 +10,11 @@ const output = path.join(root, 'test-results', `firefox-${Date.now()}`);
 fs.mkdirSync(output, { recursive: true });
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'manifest.firefox.json'), 'utf8'));
 const report = { version, isolatedHeadless: true, checks: [], blocked: [] };
-const proxy = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html'}); res.end('<!doctype html><title>Local Firefox fixture</title><p id="selection">CSS grid layout</p><a id="link" target="_blank" href="/next">Read the next page</a>'); });
+const proxy = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html', ...(req.url.endsWith('/strict') && {'Content-Security-Policy':"img-src 'none'"})}); res.end('<!doctype html><title>Local Firefox fixture</title><p id="selection">CSS grid layout</p><a id="link" target="_blank" href="/next">Read the next page</a>'); });
 proxy.on('connect', (req, socket) => { report.blocked.push(req.url); socket.on('error', error => { if (error.code !== 'ECONNRESET') report.proxyError = error.message; }); socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
 let driver;
+// Firefox checks in with Mozilla by itself. Any other host was asked by a page or by the extension.
+const outside = () => report.blocked.filter(host => !/\.mozilla\.(com|net|org):443$/.test(host));
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(fn, label) {
   for (let i = 0; i < 50; i++) { if (await driver.evaluate(null, fn)) return; await delay(100); }
@@ -49,6 +51,8 @@ try {
   assert.equal(await driver.evaluate(null, () => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
   assert.equal(await driver.evaluate(null, async () => (await browser.runtime.sendMessage({type:'getEngines'})).length), 29);
   report.checks.push('Firefox settings render without overflow, save through the controls and receive bundled engines');
+  assert.deepEqual(outside(), []);
+  report.checks.push('Firefox settings ask no website for icons');
   const newTab = await driver.evaluate(null, async () => {
     const result = await browser.runtime.sendMessage({type:'panelSearch',engineId:'google',text:'Firefox extension test'});
     return { result, tabs: (await browser.tabs.query({})).map(({url}) => url) };
@@ -159,7 +163,7 @@ try {
   assert.equal(await selectedUrl(), origin + 'popup.html#import');
   await driver.request('POST', '/window', { handle: importTab });
   await waitFor(() => document.querySelector('.in-tab #problem:not([hidden])') && document.querySelectorAll('#engineList .toggle-row').length === 29, 'The import tab did not say what to do');
-  const many = { quickMenu: true, customEngines: [], siteRules: [] };
+  const many = { quickMenu: true, enabledEngines: ['google', 'custom_176600000'], customEngines: [], siteRules: [] };
   for (let i = 0; i < 200; i++) {
     many.customEngines.push({ id: `custom_17660000${i}`, name: `Zoeksite número ${i}`, url: `https://search-${i}.example.org/find?q=%s`, color: '#89b4fa' });
     many.siteRules.push({ pattern: `*.department-${i}.example.org`, type: 'glob', action: 'bg' });
@@ -171,11 +175,30 @@ try {
   await waitFor(() => /imported/.test(document.getElementById('bs-toast')?.textContent), 'The file was not imported');
   const stored = await driver.evaluate(null, () => browser.storage.sync.get(null));
   const joined = name => Object.keys(stored).filter(key => key.split('.')[0] === name).sort((a, b) => (a.split('.')[1] || 1) - (b.split('.')[1] || 1)).flatMap(key => stored[key]);
-  assert.deepEqual({ quickMenu: stored.quickMenu, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
+  assert.deepEqual({ quickMenu: stored.quickMenu, enabledEngines: stored.enabledEngines, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
   await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 229, '200 custom engines did not show');
   assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
   fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
   report.checks.push('Import opens in a tab in Firefox, and 200 custom engines and 200 site rules save in its sync storage');
+
+  const find = async (value, parent = '') => (await driver.request('POST', `${parent}/elements`, { using: 'css selector', value })).map(found => Object.values(found)[0]);
+  const askedBefore = outside().length;
+  await driver.openExtensionPage('http://fixture.test/strict');
+  await delay(700);
+  await inChrome("w.gBrowser.selectedTab = w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", ['http://fixture.test/strict']);
+  const [x, y] = await driver.executeSync("const box = document.getElementById('selection').getBoundingClientRect(); return [Math.round(box.x + 10), Math.round(box.y + box.height / 2)];");
+  const [down, up] = [{ type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }];
+  await driver.request('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x, y }, down, up, down, up] }] });
+  await waitFor(() => Boolean(document.querySelector('bs-quickmenu')), 'Quick Menu did not appear');
+  await delay(300);
+  const [menu] = await find('bs-quickmenu');
+  const inMenu = `/shadow/${Object.values(await driver.request('GET', `/element/${menu}/shadow`))[0]}`;
+  fs.writeFileSync(path.join(output, 'quick-menu-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
+  const [icon] = await find('img', inMenu), [letter] = await find('span', inMenu);
+  assert.equal(await driver.request('GET', `/element/${icon}/property/naturalWidth`), 32);
+  assert.equal(await driver.request('GET', `/element/${letter}/text`), 'Z');
+  assert.equal(outside().length, askedBefore);
+  report.checks.push('Quick Menu icons show in Firefox on a page that forbids images, and no website is asked for them');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

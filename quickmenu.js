@@ -57,7 +57,8 @@
                  font: 12px system-ui,sans-serif; color: #e5edff; background: #273146; display: flex; padding: 4px 8px; gap: 6px;
                  align-items: center; justify-content: center; transition: opacity 0.15s; }
       .qm-btn:hover { opacity: 0.75; }
-      .qm-btn img { width: 16px; height: 16px; border-radius: 2px; }
+      .qm-btn img, .qm-btn span { width: 16px; height: 16px; border-radius: 2px; }
+      .qm-btn span { color: #11111b; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
     `;
     const menu = document.createElement("div");
     menu.className = "qm";
@@ -78,20 +79,17 @@
       btn.title = engine.name;
       btn.setAttribute('aria-label', `Search ${engine.name}`);
 
-      try {
-        const domain = new URL(engine.url.replace("%s", "test")).hostname;
-        const img = document.createElement("img");
-        // Otherwise the icon service would be told which site the user is reading.
-        img.referrerPolicy = "no-referrer";
-        img.src = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`;
-        img.addEventListener("error", () => {
-          img.remove();
-        }, { once: true });
-        btn.appendChild(img);
-      } catch {
-        // The engine name remains available without an icon.
+      // Only packaged icons are drawn, so no site is asked for one.
+      const isCustom = engine.id.startsWith("custom_");
+      const icon = document.createElement(isCustom ? "span" : "img");
+      if (isCustom) {
+        icon.style.backgroundColor = engine.color || "#89b4fa";
+        icon.textContent = engine.name.charAt(0);
+      } else {
+        icon.src = engine.icon;
+        icon.alt = "";
       }
-      btn.appendChild(document.createTextNode(engine.name));
+      btn.append(icon, engine.name);
 
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();

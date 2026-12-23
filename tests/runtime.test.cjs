@@ -188,12 +188,21 @@ test('a Quick Menu search that fails keeps its mark', async () => {
   assert.equal(button.textContent, '!');
   assert.equal(button.title, 'Choose an enabled search engine.');
 });
-test('Quick Menu icons are fetched without naming the page being read', async () => {
-  const page = await quickMenu();
+test('every built-in engine brings its own small icon', () => {
+  for (const { id, icon } of JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8'))) {
+    const png = Buffer.from(icon.replace('data:image/png;base64,', ''), 'base64');
+    assert.equal(png.toString('latin1', 1, 4), 'PNG', id);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [32, 32], id);
+  }
+});
+// An imported file can put any text in these fields.
+const PRYING_ENGINE = { id: 'custom_1', name: 'Tracker', url: 'https://search.example/?q=%s', color: 'url(https://tracker.example/)', icon: 'https://tracker.example/icon.png' };
+test('Quick Menu icons ask no website for anything', async () => {
+  const page = await quickMenu({ sync: { quickMenu: true, enabledEngines: ['google', 'custom_1'], customEngines: [PRYING_ENGINE] } });
   await page.select();
-  const icons = page.buttons().map(button => button.children.find(node => node.tagName === 'img'));
-  assert.equal(icons.length, 2);
-  for (const icon of icons) assert.equal(icon.referrerPolicy, 'no-referrer');
+  const [google, custom] = page.buttons().map(button => button.children[0]);
+  assert.match(google.src, /^data:image\/png;base64,/);
+  assert.deepEqual([custom.tagName, custom.textContent, custom.src, custom.style.background], ['span', 'T', undefined, undefined]);
 });
 // Browser sync storage with the limits browsers put on it.
 function syncStorage(stored = {}) {
@@ -492,7 +501,7 @@ async function settingsPage(stored, { firefox, hash = '' } = {}) {
     sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
   const ctx = vm.createContext({ chrome, document, location: { hash }, window: { close() { did.push('closed'); } }, URL, structuredClone, TextEncoder, console, clearTimeout() {},
-    setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
+    setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s', icon: 'data:image/png;base64,' }] }) });
   runScripts(ctx, 'store.js', 'popup.js');
   await settle();
   return { nodes, timers, did, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
@@ -506,6 +515,12 @@ const MY_SETTINGS = { quickMenu: true, themeMode: 'light', bgTabsEnabled: false,
   customEngines: [{ id: 'custom_1', name: 'Kagi', url: 'https://kagi.com/search?q=%s', color: '#fff' }], omniboxEngineId: 'custom_1',
   engineGroups: [{ id: 'grp_1', name: 'Work' }], engineGroupMap: { custom_1: 'grp_1', google: 'grp_1' },
   siteRules: [{ pattern: 'a.example', type: 'exact', action: 'fg' }, { pattern: 'b.example', type: 'exact', action: 'bg' }] };
+test('the engine list asks no website for icons', async () => {
+  const page = await settingsPage({ customEngines: [PRYING_ENGINE] });
+  const [google, custom] = page.nodes.engineList.children.map(row => row.children[0].children[0]);
+  assert.match(google.src, /^data:image\/png;base64,/);
+  assert.deepEqual([custom.className, custom.textContent, custom.src, custom.style.background], ['icon', 'T', undefined, undefined]);
+});
 for (const [what, change, message, after] of [
   ['resetting the features', page => page.click(page.nodes.resetFeatures), 'Features reset', { quickMenu: false, siteRules: [], omniboxEngineId: '' }],
   ['resetting the engines', page => page.click(page.nodes.resetEngines), 'Search engines reset', { customEngines: [], enabledEngines: ['google'], engineGroupMap: {} }],
