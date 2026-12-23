@@ -173,6 +173,17 @@ test('the Quick Menu opens when Shift comes up after a keyboard selection, and c
   page.key('keydown', { key: 'Escape' });
   assert.equal(page.isOpen(), false);
 });
+test('the Quick Menu closes when the user goes to another frame, and leaves the focus there', async () => {
+  const page = await quickMenu();
+  await page.select();
+  const menu = page.host().shadow, button = page.buttons()[0];
+  let moved = false;
+  menu.activeElement = Object.assign(button, { blur() { moved = true; }, focus() { moved = true; } });
+  page.key('blur', { isTrusted: false });
+  assert.equal(page.isOpen(), true, 'a page cannot close it with an event of its own');
+  page.key('blur', {});
+  assert.deepEqual([page.isOpen(), moved], [false, false]);
+});
 test('Search All has one button in the Quick Menu, and it opens what the menu item opens', async () => {
   const enabledEngines = Array.from({ length: 14 }, (_, i) => `custom_${i}`), customEngines = enabledEngines.map(id => ({ id, name: id, url: `https://${id.replace('_', '-')}.example/?q=%s` }));
   const page = await quickMenu({ sync: { quickMenu: true, searchAll: true, enabledEngines, customEngines } });

@@ -152,6 +152,13 @@
     shadow.getElementById("menu").classList.remove("show");
   }
 
+  // Every frame of a page has its own menu. When the user goes to another frame, the one here closes. It must not
+  // hand focus back, because that would pull the user out of the frame they went to.
+  window.addEventListener("blur", (e) => {
+    if (!e.isTrusted || !isOpen()) return;
+    shadow.getElementById("menu").classList.remove("show");
+  });
+
   // The whole menu is one Tab stop. Arrow keys move along its buttons.
   function moveInMenu(e) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
