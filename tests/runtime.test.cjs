@@ -392,6 +392,76 @@ function popup() {
   runScripts(ctx, 'store.js', 'popup.js');
   return code => vm.runInContext(code, ctx);
 }
+// The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
+async function settingsPage(stored) {
+  const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [];
+  const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {},
+    append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); },
+    replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
+  const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
+    querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
+  const chrome = { runtime: { getURL: name => name, async sendMessage() {} }, storage: { sync: area,
+    local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
+  const ctx = vm.createContext({ chrome, document, URL, structuredClone, TextEncoder, console, clearTimeout() {},
+    setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
+  runScripts(ctx, 'store.js', 'popup.js');
+  await settle();
+  return { nodes, timers, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
+    toast: () => document.toast.children.map(child => child.textContent || child).join(' '),
+    async click(node, name = 'click', event = {}) { await node.on[name](event); await settle(); },
+    undo() { return this.click(document.toast.children[1]); } };
+}
+const MY_SETTINGS = { quickMenu: true, themeMode: 'light', bgTabsEnabled: false,
+  enabledEngines: ['google', 'custom_1'], fgEngines: ['custom_1'], windowEngines: ['custom_1', 'google'], engineOrder: ['custom_1', 'google'],
+  customEngines: [{ id: 'custom_1', name: 'Kagi', url: 'https://kagi.com/search?q=%s', color: '#fff' }], omniboxEngineId: 'custom_1',
+  engineGroups: [{ id: 'grp_1', name: 'Work' }], engineGroupMap: { custom_1: 'grp_1', google: 'grp_1' },
+  siteRules: [{ pattern: 'a.example', type: 'exact', action: 'fg' }, { pattern: 'b.example', type: 'exact', action: 'bg' }] };
+for (const [what, change, message, after] of [
+  ['resetting the features', page => page.click(page.nodes.resetFeatures), 'Features reset', { quickMenu: false, siteRules: [], omniboxEngineId: '' }],
+  ['resetting the engines', page => page.click(page.nodes.resetEngines), 'Search engines reset', { customEngines: [], enabledEngines: ['google'], engineGroupMap: {} }],
+  ['importing', page => page.click(page.nodes.importFile, 'change', { target: { files: [{ text: async () => '{"quickMenu":false,"enabledEngines":["bing"]}' }] } }),
+    'Config imported', { quickMenu: false, enabledEngines: ['bing'], customEngines: [], siteRules: [] }],
+  ['removing an engine', page => page.run(`deleteCustomEngine('custom_1')`).then(settle), 'Removed Kagi',
+    { customEngines: [], enabledEngines: ['google'], fgEngines: [], windowEngines: ['google'], engineOrder: ['google'], engineGroupMap: { google: 'grp_1' }, omniboxEngineId: '' }],
+  ['removing a site rule', page => page.run('deleteSiteRule(0)').then(settle), 'Rule removed', { siteRules: [MY_SETTINGS.siteRules[1]] }],
+  ['removing a group', page => page.run(`deleteGroup('grp_1')`).then(settle), 'Group removed', { engineGroups: [], engineGroupMap: {} }],
+]) {
+  test(`${what} can be undone for ten seconds`, async () => {
+    const page = await settingsPage(MY_SETTINGS), before = plain(page.run('settings'));
+    await change(page);
+    assert.deepEqual({ ...page.saved(), ...after }, page.saved());
+    assert.equal(page.toast(), `${message} Undo`);
+    assert.equal(page.timers.at(-1), 10000);
+    await page.undo();
+    assert.deepEqual(page.saved(), before);
+    assert.deepEqual(plain(page.run('settings')), before);
+    assert.equal(page.toast(), 'Restored');
+  });
+}
+test('no setting mentions an engine once it is removed', async () => {
+  const page = await settingsPage(MY_SETTINGS);
+  await page.run(`deleteCustomEngine('custom_1')`);
+  assert.doesNotMatch(JSON.stringify(page.saved()), /custom_1/);
+});
+test('undo leaves a setting changed since then alone', async () => {
+  const page = await settingsPage(MY_SETTINGS);
+  await page.click(page.nodes.resetEngines);
+  await page.click(page.nodes.quickMenu, 'change', { target: { checked: false } });
+  await page.undo();
+  assert.equal(page.saved().quickMenu, false);
+  assert.deepEqual(page.saved().customEngines, MY_SETTINGS.customEngines);
+});
+test('importing twice starts from clean defaults each time', async () => {
+  const page = await settingsPage({}), file = { target: { files: [{ text: async () => '{}' }] } };
+  await page.click(page.nodes.importFile, 'change', file);
+  await page.run(`settings.siteRules.push({ pattern: 'a.example', type: 'exact', action: 'fg' }); save()`);
+  await page.click(page.nodes.importFile, 'change', file);
+  assert.deepEqual(page.saved().siteRules, []);
+});
+test('an engine that was deleted is left out of the most used list', async () => {
+  const page = await settingsPage({});
+  assert.deepEqual(page.nodes.topEngines.children.map(chip => chip.children[0]), ['Google']);
+});
 for (const data of [null, [], { enabledEngines: 'google' }, { quickMenu: 'yes' }, { siteRules: [null] },
   { customEngines: [{ id: 'custom_test', name: 'Unsafe', url: 'javascript:%s' }] },
   { siteRules: [{ pattern: '[', type: 'regex', action: 'fg' }] }, { engineGroupMap: [] }]) {

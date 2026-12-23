@@ -39,7 +39,10 @@ async function load() {
   ENGINES = await resp.json();
 
   settings = await readSynced(api.storage.sync, DEFAULTS);
+  showSettings();
+}
 
+function showSettings() {
   document.getElementById("bgTabsEnabled").checked = settings.bgTabsEnabled;
   document.getElementById("searchEnabled").checked = settings.searchEnabled;
   document.getElementById("searchAll").checked = settings.searchAll || false;
@@ -57,7 +60,13 @@ async function load() {
     btn.classList.toggle("active", btn.dataset.val === themeMode);
   });
 
-  renderEngines();
+  const engines = document.getElementById("enginesSection");
+  engines.style.opacity = settings.searchEnabled ? "1" : "0.4";
+  engines.style.pointerEvents = settings.searchEnabled ? "auto" : "none";
+  renderEngines(document.getElementById("filterInput").value);
+  renderGroups();
+  renderSiteRules();
+  renderTopEngines();
 }
 
 // The background script leaves a note here when something the user asked for couldn't be done.
@@ -267,8 +276,6 @@ async function save() {
     console.error('Settings were not saved', err);
     const message = whyNotSaved(err);
     await load();
-    renderGroups();
-    renderSiteRules();
     showToast(message, true);
     return false;
   }
@@ -280,6 +287,24 @@ async function save() {
   }
   notifySettingsChanged();
   return true;
+}
+
+// Makes a change that removes something, then offers to put it back for ten seconds.
+async function changeWithUndo(message, change) {
+  const before = structuredClone(settings);
+  change();
+  const after = structuredClone(settings);
+  if (!(await save())) return;
+  showSettings();
+  showToast(message, false, async () => {
+    // Put back only what this change altered, so a setting changed since then stays as it is.
+    for (const key of Object.keys(DEFAULTS)) {
+      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) settings[key] = before[key];
+    }
+    if (!(await save())) return;
+    showSettings();
+    showToast("Restored", false);
+  });
 }
 
 document.getElementById("bgTabsEnabled").addEventListener("change", async (e) => {
@@ -399,21 +424,30 @@ function sanitizeImport(imported) {
   return clean;
 }
 
-function showToast(msg, isError) {
+function showToast(msg, isError, undo) {
   let toast = document.getElementById("bs-toast");
   if (!toast) {
     toast = document.createElement("div");
     toast.id = "bs-toast";
     toast.setAttribute('role', 'status');
-    toast.style.cssText = "position:fixed;bottom:12px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;font-size:11px;z-index:999;transition:opacity 0.3s;pointer-events:none;";
+    toast.style.cssText = "position:fixed;bottom:12px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:6px;font-size:11px;z-index:999;transition:opacity 0.3s,visibility 0.3s;";
     document.body.appendChild(toast);
   }
-  toast.textContent = msg;
+  toast.replaceChildren(msg);
+  if (undo) {
+    const button = document.createElement("button");
+    button.textContent = "Undo";
+    button.style.cssText = "margin-left:10px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;";
+    button.addEventListener("click", undo, { once: true });
+    toast.appendChild(button);
+  }
+  toast.style.pointerEvents = undo ? "auto" : "none";
   toast.style.background = isError ? "var(--red)" : "var(--green)";
   toast.style.color = "var(--crust)";
   toast.style.opacity = "1";
+  toast.style.visibility = "visible";
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { toast.style.opacity = "0"; }, 2500);
+  toast._timer = setTimeout(() => { toast.style.opacity = "0"; toast.style.visibility = "hidden"; }, undo ? 10000 : 2500);
 }
 
 function getFaviconUrl(engineUrl) {
@@ -468,11 +502,16 @@ async function addCustomEngine() {
   renderEngines(document.getElementById("filterInput").value);
 }
 
-async function deleteCustomEngine(id) {
-  settings.customEngines = (settings.customEngines || []).filter((e) => e.id !== id);
-  settings.enabledEngines = settings.enabledEngines.filter((e) => e !== id);
-  if (!(await save())) return;
-  renderEngines(document.getElementById("filterInput").value);
+function deleteCustomEngine(id) {
+  const { name } = settings.customEngines.find((e) => e.id === id);
+  return changeWithUndo(`Removed ${name}`, () => {
+    settings.customEngines = settings.customEngines.filter((e) => e.id !== id);
+    for (const key of ["enabledEngines", "fgEngines", "windowEngines", "engineOrder"]) {
+      settings[key] = settings[key].filter((e) => e !== id);
+    }
+    delete settings.engineGroupMap[id];
+    if (settings.omniboxEngineId === id) settings.omniboxEngineId = "";
+  });
 }
 
 document.getElementById("toggleAddEngine").addEventListener("click", () => {
@@ -641,11 +680,8 @@ async function addSiteRule() {
   renderSiteRules();
 }
 
-async function deleteSiteRule(index) {
-  if (!settings.siteRules) return;
-  settings.siteRules.splice(index, 1);
-  if (!(await save())) return;
-  renderSiteRules();
+function deleteSiteRule(index) {
+  return changeWithUndo("Rule removed", () => settings.siteRules.splice(index, 1));
 }
 
 document.getElementById("addSiteRuleBtn")?.addEventListener("click", addSiteRule);
@@ -704,47 +740,30 @@ async function addGroup() {
   renderEngines(document.getElementById("filterInput").value);
 }
 
-async function deleteGroup(groupId) {
-  settings.engineGroups = (settings.engineGroups || []).filter((g) => g.id !== groupId);
-  // Remove group assignments for deleted group
-  const map = settings.engineGroupMap || {};
-  for (const key of Object.keys(map)) {
-    if (map[key] === groupId) delete map[key];
-  }
-  settings.engineGroupMap = map;
-  if (!(await save())) return;
-  renderGroups();
-  renderEngines(document.getElementById("filterInput").value);
+function deleteGroup(groupId) {
+  return changeWithUndo("Group removed", () => {
+    settings.engineGroups = settings.engineGroups.filter((g) => g.id !== groupId);
+    // Remove group assignments for deleted group
+    const map = settings.engineGroupMap;
+    for (const key of Object.keys(map)) {
+      if (map[key] === groupId) delete map[key];
+    }
+  });
 }
 
 // â”€â”€ Reset â”€â”€
 
-async function resetSection(section) {
-  if (section === "features") {
-    settings.bgTabsEnabled = DEFAULTS.bgTabsEnabled;
-    settings.searchEnabled = DEFAULTS.searchEnabled;
-    settings.searchAll = DEFAULTS.searchAll;
-    settings.middleClickCapture = DEFAULTS.middleClickCapture;
-    settings.quickMenu = DEFAULTS.quickMenu;
-    settings.tabPlacement = DEFAULTS.tabPlacement;
-    settings.omniboxEngineId = DEFAULTS.omniboxEngineId;
-    settings.themeMode = DEFAULTS.themeMode;
-    settings.siteRules = [];
-  } else if (section === "engines") {
-    settings.enabledEngines = [...DEFAULTS.enabledEngines];
-    settings.fgEngines = [];
-    settings.windowEngines = [];
-    settings.customEngines = [];
-    settings.engineGroups = [];
-    settings.engineGroupMap = {};
-    settings.engineOrder = [];
-  }
-  if (!(await save())) return;
-  location.reload();
+function resetSettings(message, keys) {
+  return changeWithUndo(message, () => {
+    const fresh = structuredClone(DEFAULTS);
+    for (const key of keys) settings[key] = fresh[key];
+  });
 }
 
-document.getElementById("resetFeatures").addEventListener("click", () => resetSection("features"));
-document.getElementById("resetEngines").addEventListener("click", () => resetSection("engines"));
+document.getElementById("resetFeatures").addEventListener("click", () => resetSettings("Features reset",
+  ["bgTabsEnabled", "searchEnabled", "searchAll", "middleClickCapture", "quickMenu", "tabPlacement", "omniboxEngineId", "themeMode", "siteRules"]));
+document.getElementById("resetEngines").addEventListener("click", () => resetSettings("Search engines reset",
+  ["enabledEngines", "fgEngines", "windowEngines", "customEngines", "engineGroups", "engineGroupMap", "engineOrder"]));
 
 // â”€â”€ Export / Import â”€â”€
 
@@ -773,33 +792,7 @@ document.getElementById("importFile").addEventListener("change", async (e) => {
     const text = await file.text();
     const raw = JSON.parse(text);
     const imported = sanitizeImport(raw);
-    settings = { ...DEFAULTS, ...imported };
-    if (!(await save())) return;
-
-    document.getElementById("bgTabsEnabled").checked = settings.bgTabsEnabled;
-    document.getElementById("searchEnabled").checked = settings.searchEnabled;
-    document.getElementById("searchAll").checked = settings.searchAll || false;
-    document.getElementById("middleClickCapture").checked = settings.middleClickCapture || false;
-    document.getElementById("quickMenu").checked = settings.quickMenu || false;
-
-    const tp = settings.tabPlacement || "next";
-    document.querySelectorAll("#tabPlacementCtrl .seg-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.val === tp);
-    });
-
-    const tm = settings.themeMode || "system";
-    applyTheme(tm);
-    document.querySelectorAll("#themeCtrl .seg-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.val === tm);
-    });
-
-    const on = settings.searchEnabled;
-    document.getElementById("enginesSection").style.opacity = on ? "1" : "0.4";
-    document.getElementById("enginesSection").style.pointerEvents = on ? "auto" : "none";
-    renderEngines();
-    renderGroups();
-    renderSiteRules();
-    showToast("Config imported", false);
+    await changeWithUndo("Config imported", () => { settings = { ...structuredClone(DEFAULTS), ...imported }; });
   } catch {
     showToast("Invalid config file", true);
   }
@@ -819,7 +812,9 @@ document.getElementById("newGroupName")?.addEventListener("keydown", (e) => {
 async function renderTopEngines() {
   const { engineStats = {} } = await api.storage.local.get({ engineStats: {} });
   const all = getOrderedEngines();
+  // An engine that was deleted has nothing left to name, so it isn't shown.
   const sorted = Object.entries(engineStats)
+    .filter(([id]) => all.some((e) => e.id === id))
     .map(([id, times]) => ({ id, count: Array.isArray(times) ? times.filter(time => time > Date.now() - 7 * 86400000).length : 0 }))
     .filter(item => item.count > 0)
     .sort((a, b) => b.count - a.count)
@@ -833,7 +828,7 @@ async function renderTopEngines() {
     const engine = all.find((e) => e.id === s.id);
     const chip = document.createElement("span");
     chip.className = "stat-chip";
-    chip.append(document.createTextNode(engine ? engine.name : s.id));
+    chip.append(document.createTextNode(engine.name));
     const count = document.createElement("span");
     count.className = "stat-count";
     count.textContent = s.count;
@@ -844,12 +839,5 @@ async function renderTopEngines() {
 
 load().then(() => {
   api.runtime.sendMessage({ type: "resetBadge" }).catch(() => {});
-  if (!settings.searchEnabled) {
-    document.getElementById("enginesSection").style.opacity = "0.4";
-    document.getElementById("enginesSection").style.pointerEvents = "none";
-  }
-  renderGroups();
-  renderSiteRules();
-  renderTopEngines();
   showProblem();
 });
