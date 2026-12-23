@@ -56,7 +56,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   report.browser = context.browser().version();
   await context.route('**/*', async route => {
     const url = route.request().url();
-    if (url.startsWith(origin) || url.startsWith('chrome-extension:')) return route.continue();
+    if (url.startsWith(origin) || url.startsWith('chrome-extension:') || url === 'http://plain.test/') return route.continue();
     if (/^https:\/\/(www\.google\.com\/search|github\.com\/search|www\.youtube\.com\/results)/.test(url)) {
       report.network.push({ url, method: route.request().method(), fixtureResponse: true });
       return route.fulfill({ contentType: 'text/html', body: '<title>Owned search-result fixture</title><p>Search URL received by the local test harness.</p>' });
@@ -263,6 +263,71 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await popup.locator('#disableAll').click();
   await waitFor(() => panel.locator('#searchBtn').isDisabled(), 'Panel did not observe disabled engines');
   passed('Side panel follows live engine changes and never substitutes a disabled provider');
+
+  // The menu handler is called directly, since native menus can't be clicked from here.
+  await worker.evaluate(async () => { await chrome.storage.sync.set({ enabledEngines: ['google', 'github', 'youtube'], fgEngines: [], engineOrder: [] }); });
+  await delay(400);
+  const resultOrder = await worker.evaluate(async url => {
+    const [tab] = (await chrome.tabs.query({})).filter(tab => tab.url === url);
+    const known = (await chrome.tabs.query({})).map(tab => tab.id);
+    await onMenuClick({ menuItemId: 'search_all', selectionText: 'css' }, tab);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const added = (await chrome.tabs.query({ windowId: tab.windowId })).filter(item => !known.includes(item.id)).sort((a, b) => a.index - b.index);
+    await chrome.tabs.remove(added.map(item => item.id));
+    return { hosts: added.map(item => new URL(item.url || item.pendingUrl).host), engines: getAllEngines().filter(engine => settings.enabledEngines.includes(engine.id)).map(engine => new URL(engine.url).host) };
+  }, origin + '/');
+  assert.equal(resultOrder.hosts.length, 3);
+  assert.deepEqual(resultOrder.hosts, resultOrder.engines);
+  passed('Search All results open in the order of the engine list');
+
+  // A page served over plain HTTP has no clipboard to read, so this never touches the real one.
+  const plain = await context.newPage();
+  await plain.goto('http://plain.test/');
+  assert.equal(await plain.evaluate(() => navigator.clipboard === undefined), true);
+  const badge = await worker.evaluate(async () => {
+    const tab = (await chrome.tabs.query({})).find(tab => tab.url === 'http://plain.test/');
+    await onMenuClick({ menuItemId: 'bs_clipboard' }, tab);
+    return chrome.action.getBadgeText({});
+  });
+  assert.equal(badge, '!');
+  await popup.reload();
+  await waitFor(() => popup.locator('#problem').isVisible(), 'The popup did not say why the clipboard search failed');
+  assert.match(await popup.locator('#problem').textContent(), /clipboard/);
+  await popup.reload();
+  await popup.locator('[data-engine-id="google"]').waitFor();
+  assert.equal(await popup.locator('#problem').isVisible(), false);
+  await plain.close();
+  passed('A clipboard search that cannot run marks the toolbar icon and says why once');
+
+  // Long lists against the browser's own sync limits.
+  const many = { enabledEngines: ['google'], customEngines: [], engineGroups: [{ id: 'grp_1', name: 'Work' }], engineGroupMap: {}, siteRules: [] };
+  for (let i = 0; i < 200; i++) {
+    many.customEngines.push({ id: `custom_17660000${i}`, name: `Zoeksite número ${i} <R&D>`, url: `https://search-${i}.example.org/find?q=%s&lang=en`, color: '#89b4fa' });
+    many.enabledEngines.push(`custom_17660000${i}`);
+    many.engineGroupMap[`custom_17660000${i}`] = 'grp_1';
+    many.siteRules.push({ pattern: `*.department-${i}.example.org`, type: 'glob', action: 'bg' });
+  }
+  const savedLists = () => worker.evaluate(async keys => {
+    const stored = await readSynced(chrome.storage.sync, Object.fromEntries(keys.map(key => [key, null])));
+    return { stored, largest: Math.max(...await Promise.all(Object.keys(await chrome.storage.sync.get(null)).map(key => chrome.storage.sync.getBytesInUse(key)))) };
+  }, Object.keys(many));
+  const rows = () => popup.locator('#engineList .toggle-row').count();
+  await popup.locator('#importFile').setInputFiles({ name: 'many.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(many)) });
+  await waitFor(async () => /imported/.test(await popup.locator('#bs-toast').textContent().catch(() => '')), 'A long list was not imported');
+  const kept = await savedLists();
+  assert.deepEqual(kept.stored, many);
+  assert.ok(kept.largest <= 8192, `One stored item is ${kept.largest} bytes`);
+  report.largestStoredItem = kept.largest;
+  await popup.reload();
+  await waitFor(async () => await rows() === 229, '200 custom engines did not come back');
+  assert.equal(await popup.locator('#siteRuleList .rule-row').count(), 200);
+  passed('200 custom engines and 200 site rules save and reload in real sync storage');
+  await popup.locator('#resetEngines').click();
+  await waitFor(async () => await rows() === 29, 'Reset did not remove the custom engines');
+  await popup.locator('#bs-toast button').click();
+  await waitFor(async () => await rows() === 229, 'Undo did not bring the custom engines back');
+  assert.deepEqual((await savedLists()).stored, many);
+  passed('Undo after Reset restores every custom engine, group and rule');
   assert.deepEqual(report.pageErrors, []);
   passed('No uncaught extension-page errors');
 })().catch(error => { report.failure = error.stack; process.exitCode = 1; }).finally(async () => {

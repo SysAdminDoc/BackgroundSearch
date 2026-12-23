@@ -147,6 +147,35 @@ try {
   assert.equal(await openFrom(OUTSIDE_LINK, [reading + 'outside']), reading, 'A link from another app took focus from the reading page');
   assert.ok(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', [reading + 'outside']), 'The link from another app did not open its tab');
   report.checks.push('A link from another app stays behind the reading page in Firefox');
+
+  // Firefox closes the popup when a file window opens, so Import moves to a tab.
+  await driver.openExtensionPage(origin + 'popup.html');
+  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 29, 'Engine list did not load');
+  const handles = await driver.request('GET', '/window/handles');
+  await driver.executeSync("document.getElementById('importConfig').click();");
+  let importTab;
+  for (let i = 0; i < 50 && !importTab; i++) { await delay(100); importTab = (await driver.request('GET', '/window/handles')).find(handle => !handles.includes(handle)); }
+  assert.ok(importTab, 'Import did not open its tab');
+  assert.equal(await selectedUrl(), origin + 'popup.html#import');
+  await driver.request('POST', '/window', { handle: importTab });
+  await waitFor(() => document.querySelector('.in-tab #problem:not([hidden])') && document.querySelectorAll('#engineList .toggle-row').length === 29, 'The import tab did not say what to do');
+  const many = { quickMenu: true, customEngines: [], siteRules: [] };
+  for (let i = 0; i < 200; i++) {
+    many.customEngines.push({ id: `custom_17660000${i}`, name: `Zoeksite número ${i}`, url: `https://search-${i}.example.org/find?q=%s`, color: '#89b4fa' });
+    many.siteRules.push({ pattern: `*.department-${i}.example.org`, type: 'glob', action: 'bg' });
+  }
+  const file = path.join(output, 'many.json');
+  fs.writeFileSync(file, JSON.stringify(many));
+  const input = await driver.request('POST', '/element', { using: 'css selector', value: '#importFile' });
+  await driver.request('POST', `/element/${Object.values(input)[0]}/value`, { text: file });
+  await waitFor(() => /imported/.test(document.getElementById('bs-toast')?.textContent), 'The file was not imported');
+  const stored = await driver.evaluate(null, () => browser.storage.sync.get(null));
+  const joined = name => Object.keys(stored).filter(key => key.split('.')[0] === name).sort((a, b) => (a.split('.')[1] || 1) - (b.split('.')[1] || 1)).flatMap(key => stored[key]);
+  assert.deepEqual({ quickMenu: stored.quickMenu, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
+  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 229, '200 custom engines did not show');
+  assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
+  fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
+  report.checks.push('Import opens in a tab in Firefox, and 200 custom engines and 200 site rules save in its sync storage');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;
