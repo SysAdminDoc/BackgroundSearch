@@ -524,6 +524,26 @@ test('settings changed in another window are kept by this one', async () => {
   assert.deepEqual(page.saved().customEngines, [...MY_SETTINGS.customEngines, bing]);
   assert.deepEqual([page.saved().themeMode, page.saved().quickMenu, page.saved().siteRules], ['dark', false, MY_SETTINGS.siteRules]);
 });
+test('undo keeps an order the user has set since then, and where each engine opens', async () => {
+  const customEngines = ['a', 'b', 'c'].map(id => ({ id, name: id, url: `https://${id}.example/?q=%s`, color: '#fff' }));
+  const page = await settingsPage({ customEngines, engineOrder: ['a', 'b', 'c', 'google'], fgEngines: ['a'], windowEngines: ['google'] });
+  await page.run(`deleteCustomEngine('b')`);
+  await page.run(`reorderEngine('google', 'a')`);
+  await page.undo();
+  assert.deepEqual(page.saved().engineOrder, ['google', 'a', 'b', 'c']);
+  await page.run(`deleteCustomEngine('a')`);
+  await page.run(`reorderEngine('google', 'c')`);
+  await page.undo();
+  assert.deepEqual(page.saved().engineOrder, ['b', 'c', 'google', 'a']);
+  await page.click(page.nodes.resetEngines);
+  await page.run(`cycleEngineTarget('google')`);
+  await page.undo();
+  assert.deepEqual([page.saved().fgEngines, page.saved().windowEngines], [['a', 'google'], []]);
+  await page.click(page.nodes.resetEngines);
+  for (let i = 0; i < 2; i++) await page.run(`cycleEngineTarget('a')`);
+  await page.undo();
+  assert.deepEqual([page.saved().fgEngines, page.saved().windowEngines], [['google'], ['a']]);
+});
 test('undo leaves out what was removed since then and adds nothing twice', async () => {
   const page = await settingsPage(MY_SETTINGS);
   await page.run(`deleteCustomEngine('custom_1')`);

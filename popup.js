@@ -306,7 +306,17 @@ function withoutChange(before, after, now) {
   if (text(after) === text(now)) return before;
   if (Array.isArray(before)) {
     const without = (list, others) => { const known = new Set(others.map(text)); return list.filter((item) => !known.has(text(item))); };
-    return [...without(before, without(after, now)), ...without(without(now, after), before)];
+    const added = without(now, after);
+    if (text(without(now, added)) === text(without(after, without(after, now)))) {
+      return [...without(before, without(after, now)), ...without(added, before)];
+    }
+    // The list is in another order now. Keep that, and put each missing entry back behind the one it used to follow.
+    const restored = without(now, without(after, before));
+    const missing = new Set(without(without(before, after), now).map(text));
+    before.forEach((item, i) => {
+      if (missing.has(text(item))) restored.splice(restored.findIndex((other) => text(other) === text(before[i - 1])) + 1, 0, item);
+    });
+    return restored;
   }
   if (typeof before !== "object") return now;
   const restored = { ...before };
@@ -326,6 +336,12 @@ async function changeWithUndo(message, change) {
   showSettings();
   showToast(message, false, async () => {
     for (const key of Object.keys(DEFAULTS)) settings[key] = withoutChange(before[key], after[key], settings[key]);
+    // An engine set to open another way since then keeps that, instead of ending up in both lists.
+    const both = settings.fgEngines.filter((id) => settings.windowEngines.includes(id));
+    const moved = both.filter((id) => before.fgEngines.includes(id) !== before.windowEngines.includes(id));
+    for (const key of ["fgEngines", "windowEngines"]) {
+      settings[key] = settings[key].filter((id) => !moved.includes(id) || !before[key].includes(id));
+    }
     if (!(await save())) return;
     showSettings();
     showToast("Restored", false);
