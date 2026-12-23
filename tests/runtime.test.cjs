@@ -601,6 +601,15 @@ test('the address-bar engine can be chosen from the enabled ones', async () => {
   await page.run(`toggleEngine('custom_1', true)`);
   assert.equal(choice().value, 'custom_1', 'the choice is remembered while the engine is off');
 });
+test('spaces around the selected or copied text are not searched for', async () => {
+  const bg = background();
+  bg.run(`readClipboardText = async () => ' css grid '; settings.enabledEngines = ['google']`);
+  for (const info of [{ menuItemId: 'search_google', selectionText: 'css grid ' }, { menuItemId: 'search_all', selectionText: 'css grid ' }, { menuItemId: 'bs_clipboard' }]) {
+    bg.calls.length = 0;
+    await bg.run(`onMenuClick(${JSON.stringify(info)}, ${JSON.stringify(readingTab)})`);
+    assert.deepEqual(plain(bg.calls.map(({ url }) => new URL(url).search)), ['?q=css%20grid'], info.menuItemId);
+  }
+});
 test('settings changed on another computer reach the menus and the next new tab', async () => {
   const bg = background({ cold: true, sync: { enabledEngines: ['google'] } });
   await settle();

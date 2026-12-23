@@ -548,11 +548,11 @@ async function onMenuClick(info, tab) {
     if (!engine) return showProblem("Turn on a search engine first.");
     let clipText;
     try {
-      clipText = await readClipboardText(tab.id);
+      clipText = (await readClipboardText(tab.id)).trim();
     } catch {
       return showProblem("This page doesn't let the clipboard be read. Select the text and right-click it instead.");
     }
-    if (!clipText.trim()) return showProblem("There's no text on the clipboard.");
+    if (!clipText) return showProblem("There's no text on the clipboard.");
     await searchWithEngine(engine, clipText, tab);
     return;
   }
@@ -570,7 +570,8 @@ async function onMenuClick(info, tab) {
     return;
   }
 
-  const text = info.selectionText || info.linkUrl || "";
+  // On Windows, a double-click in Firefox selects the space after the word too.
+  const text = (info.selectionText || info.linkUrl || "").trim();
   if (!text) return;
 
   const query = encodeURIComponent(text);
