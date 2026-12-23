@@ -500,6 +500,11 @@ function engineNavigationUrl(engine, text, tab) {
   return api.runtime.getURL('post.html') + '#action=' + encodeURIComponent(url) + '&' + body;
 }
 
+// Browsers clamp a position past the last tab. With no position, Firefox puts a result beside the page that opened it.
+function resultIndex(tab) {
+  return settings.tabPlacement === "end" ? 9999 : tab.index + 1;
+}
+
 async function searchWithEngine(engine, text, tab) {
   const url = engineNavigationUrl(engine, text, tab);
   if ((settings.windowEngines || []).includes(engine.id)) {
@@ -508,7 +513,7 @@ async function searchWithEngine(engine, text, tab) {
     const active = (settings.fgEngines || []).includes(engine.id);
     const opts = { url, active };
     if (tab) { opts.openerTabId = tab.id; opts.windowId = tab.windowId; }
-    if (!active && settings.tabPlacement !== 'end' && tab) opts.index = tab.index + 1;
+    if (!active && tab) opts.index = resultIndex(tab);
     await createResultTab(opts);
     if (!active) { bgTabCount++; updateBadge(); }
   }
@@ -550,8 +555,8 @@ async function onMenuClick(info, tab) {
       if (!isWebUrl(info.srcUrl)) return showProblem("That image is part of the page itself, so an image search can't fetch it.");
       const url = engine.url.replace("%s", encodeURIComponent(info.srcUrl));
       const opts = { url, active: false, openerTabId: tab?.id };
-      if (settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
-      api.tabs.create(opts);
+      if (tab) opts.index = resultIndex(tab);
+      await api.tabs.create(opts);
       bgTabCount++; updateBadge();
     }
     return;
@@ -567,6 +572,7 @@ async function onMenuClick(info, tab) {
     const tabIds = [];
     const BATCH = 5;
     let i = 0;
+    let index = tab && resultIndex(tab);
     const openBatch = async () => {
       const batch = enabled.slice(i, i + BATCH);
       for (const eng of batch) {
@@ -579,9 +585,11 @@ async function onMenuClick(info, tab) {
         }
         const isFg = (settings.fgEngines || []).includes(eng.id);
         const opts = { url: navUrl, active: isFg, openerTabId: tab?.id };
-        // Each result goes after the one before it, so they read in the order of the engine list.
-        if (settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1 + tabIds.length;
+        if (tab) opts.index = index;
         const created = await createResultTab(opts);
+        // The next result goes after this one, so they read in the order of the engine list. The browser may have
+        // moved it along, past pinned tabs.
+        index = created.index + 1;
         tabIds.push(created.id);
         if (!isFg) { bgTabCount++; updateBadge(); }
         trackEngineUse(eng.id, tab);
@@ -628,7 +636,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const bg = shouldForceBackground(msg.url, shift);
       const tab = sender.tab;
       const opts = { url: msg.url, active: !bg };
-      if (bg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
+      if (bg && tab) opts.index = resultIndex(tab);
       if (tab) opts.openerTabId = tab.id;
       await createResultTab(opts);
       if (bg) { bgTabCount++; updateBadge(); }
@@ -777,7 +785,7 @@ api.omnibox.onInputEntered.addListener(async (text, disposition) => {
 
   const fg = disposition === "newForegroundTab";
   const opts = { url, active: fg };
-  if (!fg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
+  if (!fg && tab) opts.index = resultIndex(tab);
   await createResultTab(opts);
   if (!fg) { bgTabCount++; updateBadge(); }
 });

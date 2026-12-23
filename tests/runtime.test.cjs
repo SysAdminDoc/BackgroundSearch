@@ -254,13 +254,14 @@ test('concurrent engine usage is not lost', async () => {
 });
 
 // Runs Search All in a tab strip that puts each new tab where the browser would.
-async function searchAll(sync) {
+async function searchAll(sync, pinned = 0) {
   const strip = [{ id: 1 }, { id: 90 }], grouped = [];
   const bg = background({ cold: true, sync: { searchAll: true, ...sync }, tabs: {
     async create(opts) {
-      const tab = { id: strip.length + 10, url: opts.url };
-      strip.splice(opts.index ?? strip.length, 0, tab);
-      return tab;
+      // Firefox puts a tab with an opener and no position beside that opener.
+      const index = Math.min(Math.max(opts.index ?? 1, pinned), strip.length), tab = { id: strip.length + 10, url: opts.url, index };
+      strip.splice(index, 0, tab);
+      return { ...tab };
     },
     async update() {}, async group(opts) { grouped.push(...opts.tabIds); return 1; },
   } });
@@ -275,6 +276,7 @@ test('Search All opens its results in the order of the engine list', async () =>
   assert.deepEqual((await searchAll({ enabledEngines })).hosts, [1, ...hosts, 90]);
   assert.deepEqual((await searchAll({ enabledEngines, fgEngines: ['bing', 'brave'] })).hosts, [1, ...hosts, 90]);
   assert.deepEqual((await searchAll({ enabledEngines, tabPlacement: 'end' })).hosts, [1, 90, ...hosts]);
+  assert.deepEqual((await searchAll({ enabledEngines }, 2)).hosts, [1, 90, ...hosts], 'with two pinned tabs in front');
   assert.equal((await searchAll({ enabledEngines })).grouped.length, 7);
 });
 test('searches from a private window leave nothing behind', async () => {
