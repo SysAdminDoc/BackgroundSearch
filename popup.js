@@ -104,7 +104,26 @@ function getOrderedEngines() {
   return ordered;
 }
 
+// The engine for "bs" searches. With none chosen, or the chosen one turned off, it's the first enabled engine.
+function renderOmniboxEngine() {
+  const select = document.getElementById("omniboxEngine");
+  const enabled = getOrderedEngines().filter((e) => settings.enabledEngines.includes(e.id));
+  select.replaceChildren(...[{ id: "", name: "First enabled engine" }, ...enabled].map(({ id, name }) => {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = name;
+    return option;
+  }));
+  select.value = enabled.some((e) => e.id === settings.omniboxEngineId) ? settings.omniboxEngineId : "";
+}
+
+document.getElementById("omniboxEngine").addEventListener("change", async (e) => {
+  settings.omniboxEngineId = e.target.value;
+  if (!(await save())) return;
+});
+
 function renderEngines(filter = "") {
+  renderOmniboxEngine();
   const list = document.getElementById("engineList");
   list.replaceChildren();
   const lower = filter.toLowerCase();
@@ -247,6 +266,7 @@ async function toggleEngine(id, on) {
   } else if (!on) {
     settings.enabledEngines = settings.enabledEngines.filter((e) => e !== id);
   }
+  renderOmniboxEngine();
   if (!(await save())) return;
 }
 

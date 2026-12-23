@@ -483,16 +483,8 @@
 
   .bg-badge:hover { opacity: 0.75; }
 
-  .option-hint {
-    font-size: 10px;
-    color: var(--overlay0);
-    font-family: monospace;
-  }
-
-  .option-hint strong {
-    color: var(--blue);
-    font-weight: 600;
-  }
+  .option-label strong { color: var(--blue); font-weight: 600; }
+  #omniboxEngine { max-width: 130px; margin-right: 0; font-size: 11px; }
 
   .group-select {
     padding: 2px 4px;
@@ -630,7 +622,7 @@
   .header-text span { font-size: 11px; line-height: 1.6; }
   .header-icon { width: 34px; height: 34px; background: var(--surface0); }
   .header-icon svg { width: 22px; height: 22px; stroke: var(--blue); }
-  .section-title, .hint-text, .option-hint { font-size: 11px; }
+  .section-title, .hint-text { font-size: 11px; }
   .toggle-label { gap: 10px; }
   .toggle-label .icon { color: #11111b; }
   .engine-list { max-height: 200px; }
@@ -767,7 +759,8 @@
       </label>
     </div>
     <div class="option-row">
-      <span class="option-hint">Type <strong>bs</strong>&nbsp;<strong>query</strong> in address bar</span>
+      <label class="option-label" for="omniboxEngine">Address bar: type <strong>bs</strong> and your search</label>
+      <select id="omniboxEngine" class="group-select"></select>
     </div>
     <div class="option-row">
       <span class="option-label">Result tab placement</span>

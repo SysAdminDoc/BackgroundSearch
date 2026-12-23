@@ -571,6 +571,25 @@ test('grouping Search All results is on until it is turned off, and Reset turns 
   await page.click(page.nodes.resetFeatures);
   assert.deepEqual([page.saved().groupResults, page.nodes.groupResults.checked], [true, true]);
 });
+test('the address-bar engine can be chosen from the enabled ones', async () => {
+  const page = await settingsPage({ customEngines: MY_SETTINGS.customEngines, enabledEngines: ['google', 'custom_1'] }), choice = () => page.nodes.omniboxEngine;
+  const offered = () => choice().children.map(option => option.value);
+  assert.deepEqual([offered(), choice().value], [['', 'google', 'custom_1'], '']);
+  await page.click(choice(), 'change', { target: { value: 'custom_1' } });
+  assert.equal(page.saved().omniboxEngineId, 'custom_1');
+  await page.run(`toggleEngine('custom_1', false)`);
+  assert.deepEqual([offered(), choice().value], [['', 'google'], '']);
+  await page.run(`toggleEngine('custom_1', true)`);
+  assert.equal(choice().value, 'custom_1', 'the choice is remembered while the engine is off');
+});
+test('a "bs" search uses the chosen engine, or the first enabled one when that is off', async () => {
+  for (const [enabledEngines, host] of [[['google', 'github'], 'github.com'], [['google', 'bing'], 'www.google.com']]) {
+    const opened = [], bg = background({ cold: true, sync: { enabledEngines, omniboxEngineId: 'github' }, tabs: { async create({ url }) { opened.push(url); return { id: 5 }; } } });
+    bg.events.omnibox('css grid', 'newBackgroundTab');
+    await settle();
+    assert.deepEqual(opened.map(url => new URL(url).hostname), [host]);
+  }
+});
 test('a regex rule that repeats inside a repeat is told apart from ordinary ones', async () => {
   const { run } = await settingsPage({});
   const refused = list => list.filter(pattern => { new RegExp(pattern); return run(`hasNestedRepeat(${JSON.stringify(pattern)})`); });

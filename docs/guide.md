@@ -8,6 +8,8 @@ Open the toolbar popup and filter the list by name. If you'd like more room, **O
 
 Drag an engine row to change its order. Filtering temporarily disables dragging. For named submenus, open **Tab behavior, appearance and site rules**, add a group, then assign engines using the dropdown on each row. Groups affect the right-click menu, not Quick Menu's compact layout.
 
+Address-bar searches (`bs`, a space, then your words) and clipboard search use the first enabled engine. To use another one, choose it next to **Address bar** under **Tab behavior, appearance and site rules**.
+
 Quick Menu displays at most 12 enabled engines. Search All uses every enabled engine, opens results in batches of five and puts them in a tab group where the browser has them. Chrome keeps a closed group in its list of saved groups, and an extension can't remove it from there. If those pile up, turn off **Group Search All Results** under **Tab behavior, appearance and site rules**. Search All uses result tabs even for engines set to WIN.
 
 ## Page-aware and POST engines
