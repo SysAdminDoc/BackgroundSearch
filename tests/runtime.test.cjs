@@ -281,6 +281,28 @@ test('reverse image search explains an image it cannot send', async () => {
     assert.equal(/part of the page itself/.test(bg.stored.session.problem), !sent, srcUrl);
   }
 });
+test('wildcard site rules match whole host names', () => {
+  const bg = background();
+  const matches = (pattern, host, type = 'glob') => bg.run(`settings.siteRules = [{ pattern: ${JSON.stringify(pattern)}, type: '${type}', action: 'fg' }]; compileRules(); matchSiteRule('https://${host}/page')`) === 'fg';
+  for (const [pattern, host, expected] of [['*.example.org', 'docs.example.org', true], ['*.example.org', 'a.b.example.org', true],
+    ['*.example.org', 'example.org', false], ['*.example.org', 'docs.example.org.evil.test', false], ['*.Example.ORG', 'docs.example.org', true],
+    ['example.org', 'example.org', true], ['example.org', 'exampleXorg', false], ['*', 'example.org', true], ['**.org', 'example.org', true],
+    ['d?cs.example.org', 'docs.example.org', true], ['d?cs.example.org', 'dcs.example.org', false], ['docs*', 'docs.example.org', true],
+    ['*docs*example*', 'my-docs.an.example.org', true], ['*ab*ab*', 'xabx.org', false], ['*.org', 'example.com', false], ['a+b.org', 'aab.org', false]]) {
+    assert.equal(matches(pattern, host), expected, `${pattern} against ${host}`);
+  }
+  assert.equal(matches('Example.org', 'example.org', 'exact'), true);
+  assert.equal(matches('*.org', 'example.org', 'exact'), false);
+  assert.equal(matches('^(docs|www)\\.example\\.org$', 'docs.example.org', 'regex'), true);
+});
+test('a site rule full of wildcards is checked quickly on a long host name', () => {
+  const bg = background();
+  bg.run(`settings.siteRules = [{ pattern: '*a'.repeat(127) + '*b', type: 'glob', action: 'fg' }]; compileRules();`);
+  const url = JSON.stringify(`https://${('a'.repeat(62) + '.').repeat(4).slice(0, -1)}/`);
+  const start = process.cpuUsage().user;
+  bg.run(`for (let i = 0; i < 100; i++) matchSiteRule(${url})`);
+  assert.ok((process.cpuUsage().user - start) / 1000 < 1500, 'one check should take a few milliseconds at most');
+});
 test('POST navigation expands query and page fields without executing non-web URLs', () => {
   const bg = background();
   const value = bg.run(`engineNavigationUrl({url:'https://search.test/?query=%s',method:'POST',postParams:'q=%s&source=%host'}, 'A & B', {url:'https://docs.test/page'})`);

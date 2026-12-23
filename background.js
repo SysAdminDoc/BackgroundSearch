@@ -125,25 +125,39 @@ let compiledRules = [];
 
 function compileRules() {
   compiledRules = (settings.siteRules || []).map((rule) => {
-    let re = null;
+    const pattern = rule.pattern.toLowerCase();
+    let matches = null;
     if (rule.type === "exact") {
-      re = new RegExp("^" + rule.pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i");
+      matches = (host) => host === pattern;
     } else if (rule.type === "glob") {
-      const escaped = rule.pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-      re = new RegExp("^" + escaped.replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
+      matches = (host) => matchesGlob(pattern, host);
     } else if (rule.type === "regex") {
-      try { re = new RegExp(rule.pattern, "i"); } catch { re = null; }
+      try { const re = new RegExp(rule.pattern, "i"); matches = (host) => re.test(host); } catch {}
     }
-    return { re, action: rule.action };
-  }).filter((r) => r.re);
+    return { matches, action: rule.action };
+  }).filter((r) => r.matches);
+}
+
+// Walks both strings and only ever goes back to the last star. As a regular expression, a rule with several stars
+// could take seconds on a long host name.
+function matchesGlob(pattern, host) {
+  let p = 0, h = 0, star = -1, retry = 0;
+  while (h < host.length) {
+    if (pattern[p] === "*") { star = p++; retry = h; }
+    else if (pattern[p] === "?" || pattern[p] === host[h]) { p++; h++; }
+    else if (star >= 0) { p = star + 1; h = ++retry; }
+    else return false;
+  }
+  while (pattern[p] === "*") p++;
+  return p === pattern.length;
 }
 
 function matchSiteRule(url) {
   if (!url) return null;
   let hostname;
   try { hostname = new URL(url).hostname; } catch { return null; }
-  for (const { re, action } of compiledRules) {
-    if (re.test(hostname)) return action;
+  for (const { matches, action } of compiledRules) {
+    if (matches(hostname)) return action;
   }
   return null;
 }
