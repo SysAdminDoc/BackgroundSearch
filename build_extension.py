@@ -72,13 +72,16 @@ def validate_manifest(target: str, manifest: dict) -> str:
     background = manifest.get("background", {})
     permissions = set(manifest.get("permissions", []))
 
+    if "tabGroups" not in permissions:
+        raise SystemExit(f"{target}: the tabGroups permission is required")
+
     if target == "chrome":
         if "service_worker" not in background:
             raise SystemExit("chrome: background.service_worker is required")
         if "scripts" in background:
             raise SystemExit("chrome: background.scripts is not valid for this MV3 package")
-        if "sidePanel" not in permissions or "tabGroups" not in permissions:
-            raise SystemExit("chrome: sidePanel and tabGroups permissions are required")
+        if "sidePanel" not in permissions:
+            raise SystemExit("chrome: the sidePanel permission is required")
         if "browser_specific_settings" in manifest:
             raise SystemExit("chrome: browser_specific_settings must stay out of the Chrome manifest")
     elif target == "firefox":
@@ -92,9 +95,8 @@ def validate_manifest(target: str, manifest: dict) -> str:
             raise SystemExit("firefox: background.scripts must load store.js, then background.js")
         if "service_worker" in background:
             raise SystemExit("firefox: service_worker must stay out of the Firefox manifest")
-        forbidden = {"sidePanel", "tabGroups"}
-        if permissions & forbidden:
-            raise SystemExit(f"firefox: unsupported permissions present: {sorted(permissions & forbidden)}")
+        if "sidePanel" in permissions:
+            raise SystemExit("firefox: the sidePanel permission isn't supported")
         if "side_panel" in manifest:
             raise SystemExit("firefox: side_panel must stay out of the Firefox manifest")
 

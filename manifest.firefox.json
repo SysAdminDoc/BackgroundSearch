@@ -17,6 +17,7 @@
     "tabs",
     "activeTab",
     "webNavigation",
+    "tabGroups",
     "contextMenus",
     "storage",
     "clipboardRead",

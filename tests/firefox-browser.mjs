@@ -38,7 +38,6 @@ try {
   const manifest = await driver.evaluate(null, () => browser.runtime.getManifest());
   assert.equal(manifest.version, version);
   assert.equal(manifest.permissions.includes('sidePanel'), false);
-  assert.equal(manifest.permissions.includes('tabGroups'), false);
   await driver.evaluate(null, () => {
     document.getElementById('quickMenu').click();
     document.getElementById('advancedSettings').open = true;
@@ -173,7 +172,7 @@ try {
   assert.equal(await selectedUrl(), origin + 'popup.html#import');
   await driver.request('POST', '/window', { handle: importTab });
   await waitFor(() => document.querySelector('.in-tab #problem:not([hidden])') && document.querySelectorAll('#engineList .toggle-row').length === 29, 'The import tab did not say what to do');
-  const many = { quickMenu: true, enabledEngines: ['google', 'custom_176600000'], customEngines: [], siteRules: [] };
+  const many = { quickMenu: true, searchAll: true, enabledEngines: ['google', 'custom_176600000'], customEngines: [], siteRules: [] };
   for (let i = 0; i < 200; i++) {
     many.customEngines.push({ id: `custom_17660000${i}`, name: `Zoeksite número ${i}`, url: `https://search-${i}.example.org/find?q=%s`, color: '#89b4fa' });
     many.siteRules.push({ pattern: `*.department-${i}.example.org`, type: 'glob', action: 'bg' });
@@ -185,7 +184,7 @@ try {
   await waitFor(() => /imported/.test(document.getElementById('bs-toast')?.textContent), 'The file was not imported');
   const stored = await driver.evaluate(null, () => browser.storage.sync.get(null));
   const joined = name => Object.keys(stored).filter(key => key.split('.')[0] === name).sort((a, b) => (a.split('.')[1] || 1) - (b.split('.')[1] || 1)).flatMap(key => stored[key]);
-  assert.deepEqual({ quickMenu: stored.quickMenu, enabledEngines: stored.enabledEngines, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
+  assert.deepEqual({ quickMenu: stored.quickMenu, searchAll: stored.searchAll, enabledEngines: stored.enabledEngines, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
   await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 229, '200 custom engines did not show');
   assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
   fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
@@ -209,6 +208,18 @@ try {
   assert.equal(await driver.request('GET', `/element/${letter}/text`), 'Z');
   assert.equal(outside().length, askedBefore);
   report.checks.push('Quick Menu icons show in Firefox on a page that forbids images, and no website is asked for them');
+
+  // The word is still selected. Right-click it and use the menu item Firefox built.
+  await driver.request('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x, y }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
+  const searchAll = "w.document.querySelector('#contentAreaContextMenu [id$=\"-menuitem-_search_all\"]')";
+  let offered;
+  for (let i = 0; i < 50 && !offered; i++) { await delay(100); offered = await inChrome(`return ${searchAll}?.label;`); }
+  assert.equal(offered, 'Search all 2 engines');
+  await inChrome(`${searchAll}.doCommand(); w.document.getElementById('contentAreaContextMenu').hidePopup();`);
+  let groups;
+  for (let i = 0; i < 50 && !groups?.[0]?.label; i++) { await delay(100); groups = await inChrome('return w.gBrowser.tabGroups.map(group => ({ label: group.label, tabs: group.tabs.length }));'); }
+  assert.deepEqual(groups, [{ label: 'BS: CSS', tabs: 2 }]);
+  report.checks.push('Search All puts its results in one named tab group in Firefox');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;
