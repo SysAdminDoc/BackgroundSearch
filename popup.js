@@ -79,14 +79,6 @@ async function showProblem() {
   await api.storage.session.remove("problem");
 }
 
-function escHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 function getOrderedEngines() {
   const all = [...ENGINES, ...(settings.customEngines || [])];
   const order = settings.engineOrder || [];
@@ -336,7 +328,7 @@ document.getElementById("disableAll").addEventListener("click", async () => {
   if (!(await save())) return;
 });
 
-// â”€â”€ Search All & Tab Placement â”€â”€
+// Search All & Tab Placement
 
 document.getElementById("searchAll").addEventListener("change", async (e) => {
   settings.searchAll = e.target.checked;
@@ -362,7 +354,7 @@ document.querySelectorAll("#tabPlacementCtrl .seg-btn").forEach((btn) => {
   });
 });
 
-// â”€â”€ Theme â”€â”€
+// Theme
 
 document.querySelectorAll("#themeCtrl .seg-btn").forEach((btn) => {
   btn.addEventListener("click", async () => {
@@ -374,7 +366,7 @@ document.querySelectorAll("#themeCtrl .seg-btn").forEach((btn) => {
   });
 });
 
-// â”€â”€ Custom Engines â”€â”€
+// Custom Engines
 
 const SAFE_PROTOCOLS = ["http:", "https:"];
 const VALID_SETTINGS_KEYS = new Set(Object.keys(DEFAULTS));
@@ -585,7 +577,7 @@ document.getElementById("newEngineUrl").addEventListener("input", (e) => {
   e.target.style.borderColor = "";
 });
 
-// â”€â”€ Engine Target Cycle (BG -> FG -> WIN -> BG) â”€â”€
+// Engine Target Cycle (BG -> FG -> WIN -> BG)
 
 async function cycleEngineTarget(id) {
   const fgEngines = settings.fgEngines || [];
@@ -608,7 +600,7 @@ async function cycleEngineTarget(id) {
   renderEngines(document.getElementById("filterInput").value);
 }
 
-// â”€â”€ Drag-to-Reorder â”€â”€
+// Drag-to-Reorder
 
 async function reorderEngine(fromId, toId) {
   const ordered = getOrderedEngines().map((e) => e.id);
@@ -622,7 +614,7 @@ async function reorderEngine(fromId, toId) {
   renderEngines(document.getElementById("filterInput").value);
 }
 
-// â”€â”€ Site Rules â”€â”€
+// Site Rules
 
 function renderSiteRules() {
   const list = document.getElementById("siteRuleList");
@@ -692,7 +684,7 @@ document.getElementById("newRulePattern")?.addEventListener("keydown", (e) => {
   if (e.key === "Enter") addSiteRule();
 });
 
-// â”€â”€ Engine Groups â”€â”€
+// Engine Groups
 
 async function assignEngineGroup(engineId, groupId) {
   if (!settings.engineGroupMap) settings.engineGroupMap = {};
@@ -751,7 +743,7 @@ function deleteGroup(groupId) {
   });
 }
 
-// â”€â”€ Reset â”€â”€
+// Reset
 
 function resetSettings(message, keys) {
   return changeWithUndo(message, () => {
@@ -765,7 +757,7 @@ document.getElementById("resetFeatures").addEventListener("click", () => resetSe
 document.getElementById("resetEngines").addEventListener("click", () => resetSettings("Search engines reset",
   ["enabledEngines", "fgEngines", "windowEngines", "customEngines", "engineGroups", "engineGroupMap", "engineOrder"]));
 
-// â”€â”€ Export / Import â”€â”€
+// Export / Import
 
 function exportConfig() {
   const data = JSON.stringify(settings, null, 2);
@@ -799,7 +791,7 @@ document.getElementById("importFile").addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
-// â”€â”€ Group UI listeners â”€â”€
+// Group UI listeners
 
 document.getElementById("addGroupBtn")?.addEventListener("click", addGroup);
 document.getElementById("newGroupName")?.addEventListener("input", (e) => {

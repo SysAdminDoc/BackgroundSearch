@@ -85,7 +85,7 @@ async function readBadge() {
   bgTabCount = Number(await api.action?.getBadgeText?.({})) || 0;
 }
 
-// â”€â”€ Badge â”€â”€
+// Badge
 
 function updateBadge() {
   const text = bgTabCount > 0 ? String(bgTabCount) : "";
@@ -122,7 +122,7 @@ async function readClipboardText(tabId) {
   return result.text;
 }
 
-// â”€â”€ Site Rule Matching â”€â”€
+// Site Rule Matching
 
 let compiledRules = [];
 
@@ -165,7 +165,7 @@ function matchSiteRule(url) {
   return null;
 }
 
-// â”€â”€ Background Tab Logic â”€â”€
+// Background Tab Logic
 
 function shouldForceBackground(url, shift = shiftHeld) {
   const ruleAction = matchSiteRule(url);
@@ -313,7 +313,7 @@ api.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-// â”€â”€ Context Menu Search â”€â”€
+// Context Menu Search
 
 const IMAGE_ENGINES = [
   { id: "img_google", name: "Google", url: "https://lens.google.com/uploadbyurl?url=%s" },
@@ -601,7 +601,7 @@ async function onMenuClick(info, tab) {
   await searchWithEngine(engine, text, tab);
 }
 
-// â”€â”€ Settings Sync â”€â”€
+// Settings Sync
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || (sender.id && sender.id !== api.runtime.id)) return;
@@ -662,7 +662,7 @@ async function loadSettings() {
   await updateIcon();
 }
 
-// â”€â”€ Icon Drawing â”€â”€
+// Icon Drawing
 
 async function updateIcon() {
   const active = settings.bgTabsEnabled || settings.searchEnabled;
@@ -708,7 +708,7 @@ async function updateIcon() {
   });
 }
 
-// â”€â”€ Omnibox â”€â”€
+// Omnibox
 
 function escXml(s) {
   return String(s)
@@ -776,7 +776,7 @@ api.omnibox.onInputEntered.addListener(async (text, disposition) => {
   if (!fg) { bgTabCount++; updateBadge(); }
 });
 
-// â”€â”€ Init â”€â”€
+// Init
 
 async function init(doMigrate) {
   await loadEngines();

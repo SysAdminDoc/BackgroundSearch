@@ -1,4 +1,4 @@
-﻿// BackgroundSearch â€” Content Script
+// BackgroundSearch: Content Script
 // Conditionally registers listeners based on enabled features.
 
 (function () {

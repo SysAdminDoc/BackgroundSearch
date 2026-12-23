@@ -1,4 +1,4 @@
-﻿// BackgroundSearch â€” Quick Menu
+// BackgroundSearch: Quick Menu
 // Floating engine buttons near text selection. Injected as Shadow DOM.
 
 (function () {

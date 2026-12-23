@@ -1,4 +1,4 @@
-﻿// BackgroundSearch â€” Side Panel
+// BackgroundSearch: Side Panel
 
 const api = globalThis.browser || globalThis.chrome;
 
@@ -108,10 +108,6 @@ async function renderHistory() {
     });
     list.appendChild(row);
   }
-}
-
-function escHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function timeAgo(iso) {
