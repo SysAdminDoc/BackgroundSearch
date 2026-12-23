@@ -19,6 +19,7 @@ async function readSynced(area, defaults) {
       const part = stored[`${key}.${n}`];
       value = Array.isArray(part) ? [...value, ...part] : { ...value, ...part };
     }
+    if (Array.isArray(value)) value = value.filter(Boolean); // One damaged entry must not stop everything else.
     // Two computers that changed a list before they synced can each supply a part, with an entry in both.
     if (n > 2 && Array.isArray(value)) value = [...new Map(value.map((entry) => [entry.id || JSON.stringify(entry), entry])).values()];
     settings[key] = value;

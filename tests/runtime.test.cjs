@@ -231,6 +231,12 @@ test('settings saved by an earlier version load as they are, and short lists kee
   await writeSynced(area, few);
   assert.deepEqual(plain(area.stored), plain(few));
 });
+test('an empty entry in a stored list is left out', async () => {
+  const { readSynced } = store(), engines = manyEngines(3);
+  for (const stored of [{ customEngines: [engines[0], null, engines[1]] }, { customEngines: [engines[0], null], 'customEngines.2': [null, engines[1]] }]) {
+    assert.deepEqual(plain(await readSynced(syncStorage(stored), { customEngines: [] })), { customEngines: engines.slice(0, 2) });
+  }
+});
 test('parts saved by two computers at once never list an engine twice', async () => {
   const { readSynced } = store(), engines = manyEngines(3);
   const area = syncStorage({ customEngines: engines.slice(0, 2), 'customEngines.2': engines.slice(1) });
