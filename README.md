@@ -46,6 +46,8 @@ Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTu
 3. Click **Load unpacked** and select the extracted folder that contains `manifest.json`.
 4. Pin BackgroundSearch, open its settings, and enable the engines you use.
 
+Leave Developer mode on. From version 134, Chrome turns the extension off when Developer mode is off, and it comes back once you switch the mode on again.
+
 Keep that folder in place. To update, export your configuration, replace the files in the same folder with the new Chrome package, then click **Reload** on the extension card. Reload existing web pages so they receive the updated content scripts.
 
 The secondary CRX is intended for compatible self-hosted distribution systems. Use the ZIP for the setup above.
@@ -83,7 +85,7 @@ The background-tab toggle is on initially. Context-menu search is on with Google
 
 There is no developer-operated search service. Your selected provider receives the query when you search. Providers have their own privacy policies.
 
-Settings use browser sync storage. If browser sync is enabled, its provider may sync those settings between your devices. The extension keeps engine-use timestamps locally and retains up to 50 side-panel searches in the current browser profile. **Clear** removes that local side-panel list.
+Settings use browser sync storage. If browser sync is enabled, its provider may sync those settings between your devices. The extension keeps engine-use timestamps locally and retains up to 50 side-panel searches in the current browser profile. Searches from a private window aren't recorded. **Clear** removes that local side-panel list.
 
 Engine icons request favicons from Google's favicon service, including the hostname of a custom engine. Don't add a private hostname if you don't want that hostname used in an icon request. Custom templates can also send the current page URL, title or hostname to your chosen provider.
 

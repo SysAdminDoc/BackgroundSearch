@@ -31,6 +31,8 @@ OpenSearch import supports HTTP(S) descriptors with a GET `Url` of type `text/ht
 
 Rules match the destination hostname. `example.org` matches exactly. `*.example.org` matches subdomains but not the bare domain. A wildcard `*` matches any number of characters and `?` matches one. Regex rules are limited to 256 characters, so keep them to simple anchored expressions.
 
+A regex that repeats a group which already repeats, like `(a+)+$`, can take a very long time on some addresses. A wildcard rule never does.
+
 The first matching rule wins. An explicit foreground or background rule takes priority over the global toggle and Shift. The default action falls back to the global toggle and current Shift state.
 
 Tabs you open yourself stay in front, even for a site with a background rule. That includes a New Tab page from the + button or Ctrl+T, an address or search you open with Alt+Enter, a bookmark or History entry opened in front, and a tab you duplicate or reopen with Ctrl+Shift+T.
@@ -45,10 +47,11 @@ Some pages open a blank tab and fill in the address a moment later. If you have 
 
 - Browser settings pages and extension stores restrict page scripts. Grant the extension access to the normal sites where you need selection and tab handling. Reload pages after an extension update.
 - Search-provider results, accounts and paid access depend on the provider. Presets don't provide subscriptions or bypass restrictions.
-- Clipboard search requires permission and a page where the browser permits clipboard access. It reads only after you request it. If the browser blocks it, select text on the page instead.
-- Reverse-image search sends a publicly reachable image URL. A provider usually can't fetch an image behind your login or a local file URL.
+- Clipboard search requires permission and a page where the browser permits clipboard access. It reads only after you request it. Pages served over plain HTTP don't allow it at all. If a clipboard or image search can't open, the toolbar icon shows an exclamation mark and the popup says why.
+- Reverse-image search sends a publicly reachable image URL. An image built into the page itself has no address to send. A provider usually can't fetch an image behind your login or a local file URL either.
 - Firefox uses an unsigned temporary installation. It has no Chrome side panel or automatic tab groups. No permanent signed Firefox package is included.
-- Browser sync has quotas. If saving fails, the popup restores saved settings and shows an error. There's no local-only fallback. Export a backup before reducing a large set of custom engines or rules.
+- Browser sync holds about 100 KB of settings, which is room for several hundred custom engines or rules. If saving fails, the popup keeps your last saved settings and says which list to shorten. There's no local-only fallback. Export a backup before you shorten it.
+- Reset, Import and the remove buttons show an Undo button for ten seconds. After that, an exported backup is the way back.
 - Site permissions, browser policy or other extensions can affect tab activation. A new-window engine opens a separate browser window.
 
 ## Build and verification
