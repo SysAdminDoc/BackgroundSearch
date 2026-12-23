@@ -68,6 +68,7 @@ The separate Firefox package requires **Firefox 142 or newer**. Extract it, open
 | Search without right-clicking | Enable Quick Menu on Selection |
 | Open results next to the current tab or at the end | Tab behavior, appearance and site rules |
 | Change an engine's result destination | Click its BG, FG or WIN button |
+| Always open a site in front or in back | Right-click one of its tabs (Chrome 150 or newer, and Firefox) |
 | Search an image URL | Right-click an image and choose a reverse-image provider |
 | Search from the address bar | Type `bs`, a space, then the query |
 | Look up a query while keeping a page visible | **Side panel** at the bottom of the popup. Firefox shows it as a sidebar |

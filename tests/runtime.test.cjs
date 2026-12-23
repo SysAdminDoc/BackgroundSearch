@@ -40,7 +40,7 @@ function background({ firefox = false, cold = false, faster = 1, load = 20, sync
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
     storage: { sync: storage('sync'), local: storage('local'), session: storage('session'), onChanged: event('storage') },
   };
-  const ctx = vm.createContext({ chrome, URL, URLSearchParams, console, clearTimeout,
+  const ctx = vm.createContext({ chrome, URL, URLSearchParams, TextEncoder, console, clearTimeout,
     setTimeout: (fn, ms, ...args) => setTimeout(fn, ms / faster, ...args),
     fetch: async () => { if (!cold) return new Promise(() => {}); await new Promise(resolve => setTimeout(resolve, load)); return { json: async () => JSON.parse(engines) }; },
     structuredClone });
@@ -1023,6 +1023,34 @@ test('a tab opened with Shift held follows the reversed setting even after Shift
 test('a site rule still decides when the address arrives after the tab', async () => {
   const sync = { siteRules: [{ pattern: 'example.org', type: 'exact', action: 'fg' }] };
   assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: PAGE }, { link: 'after', sync }), []);
+});
+test('a site rule can be set from the menu of a tab', async () => {
+  const wildcard = { pattern: '*.example', type: 'glob', action: 'bg' };
+  const bg = background({ sync: { siteRules: [wildcard, { pattern: 'News.example', type: 'exact', action: 'default' }] } });
+  await bg.run('loadSettings()');
+  assert.deepEqual(plain(bg.menus.filter(item => item.contexts.includes('tab')).map(item => [item.id, item.title])),
+    [['rule_fg', 'Always open this site in front'], ['rule_bg', 'Always open this site in back']]);
+  const choose = async (menuItemId, url) => { bg.events.contextClick({ menuItemId }, { id: 5, windowId: 1, url }); await settle(); };
+  for (const action of ['fg', 'bg']) {
+    await choose(`rule_${action}`, 'https://news.example/today?x=1');
+    assert.deepEqual(plain(bg.stored.sync.siteRules), [{ pattern: 'news.example', type: 'exact', action }, wildcard]);
+    bg.events.storage({ siteRules: {} }, 'sync');
+    await settle();
+    assert.equal(bg.run(`matchSiteRule('https://news.example/tomorrow')`), action);
+  }
+  assert.equal(bg.stored.session.problem, undefined);
+  await choose('rule_fg', 'chrome://settings/');
+  assert.equal(bg.stored.sync.siteRules.length, 2);
+  assert.match(bg.stored.session.problem, /website/);
+  bg.run(`chrome.storage.sync.set = async () => { throw new Error('QUOTA_BYTES quota exceeded'); }`);
+  await choose('rule_fg', 'https://news.example/');
+  assert.match(bg.stored.session.problem, /news\.example wasn't saved/);
+});
+test('a browser with no menu on tabs still gets the other menus', async () => {
+  const bg = background({ sync: { enabledEngines: ['google'] } });
+  bg.run(`const create = chrome.contextMenus.create; chrome.contextMenus.create = item => { if (item.contexts.includes('tab')) throw new TypeError("Value must be one of action, all"); create(item); };`);
+  await bg.run('loadSettings()');
+  assert.deepEqual(plain(bg.menus.map(item => item.id)).filter(id => !id.startsWith('img_')), ['bs_img_parent', 'bs_clipboard', 'search_google']);
 });
 const RULE = action => ({ siteRules: [{ pattern: 'example.org', type: 'exact', action }] });
 test('a site rule decides while the tab still says about:blank, because the link names its address', async () => {

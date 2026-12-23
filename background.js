@@ -384,6 +384,12 @@ async function buildContextMenus() {
 
   await api.contextMenus.removeAll();
 
+  // On a tab in the tab strip. Chrome before 150 has no menu there and refuses the items.
+  try {
+    api.contextMenus.create({ id: "rule_fg", title: "Always open this site in front", contexts: ["tab"] });
+    api.contextMenus.create({ id: "rule_bg", title: "Always open this site in back", contexts: ["tab"] });
+  } catch {}
+
   if (enabled.length === 0 && !settings.searchEnabled) return;
 
   if (settings.searchEnabled) {
@@ -575,6 +581,7 @@ async function createResultTab(options) {
 
 api.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "bs_edit") editInPanel(info.selectionText || info.linkUrl || "", tab);
+  else if (/^rule_[fb]g$/.test(info.menuItemId)) setSiteRule(tab, info.menuItemId.slice(5));
   else onMenuClick(info, tab).catch(reportFailure);
 });
 
@@ -587,6 +594,20 @@ async function editInPanel(text, tab) {
     console.error("The side panel did not open", error);
     await api.storage.session.remove("panelText");
     await showProblem("The side panel didn't open, so there was nowhere to edit the text.");
+  }
+}
+
+async function setSiteRule(tab, action) {
+  if (!isWebUrl(tab?.url)) return showProblem("That tab isn't on a website, so it can't have a site rule.");
+  const pattern = new URL(tab.url).hostname;
+  try {
+    const { siteRules } = await readSynced(api.storage.sync, { siteRules: [] });
+    const others = siteRules.filter((rule) => rule.type !== "exact" || rule.pattern.toLowerCase() !== pattern);
+    // The first rule that fits a site decides, so this one goes above any wildcard.
+    await writeSynced(api.storage.sync, { siteRules: [{ pattern, type: "exact", action }, ...others] });
+  } catch (error) {
+    console.error("The site rule was not saved", error);
+    await showProblem(`The rule for ${pattern} wasn't saved. Try adding it in the settings.`);
   }
 }
 
