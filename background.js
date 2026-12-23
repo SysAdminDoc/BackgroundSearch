@@ -168,8 +168,8 @@ function isUserLoad({ url, transitionType }) {
 
 const wait = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value));
 
-function trackNewTab(tabId) {
-  const opened = { activated: false, kept: false, fromOutside: false };
+function trackNewTab(tabId, opener) {
+  const opened = { activated: false, kept: false, fromOutside: false, opener, under: undefined };
   opened.byUser = new Promise((resolve) => { opened.settle = resolve; });
   opened.address = new Promise((resolve) => { opened.arrive = resolve; });
   newTabs.set(tabId, opened);
@@ -189,7 +189,7 @@ function noteAddress(tabId, url) {
 // Keep this listener first: when an event wakes the script, Firefox replays them in the order they're registered.
 api.tabs.onCreated.addListener((tab) => {
   if (tab.active === false && !api.runtime.getBrowserInfo) return;
-  if (!isBrowserPage(tab.pendingUrl || tab.url)) trackNewTab(tab.id);
+  if (!isBrowserPage(tab.pendingUrl || tab.url)) trackNewTab(tab.id, tab.openerTabId);
 });
 
 api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, url }) => {
@@ -216,10 +216,14 @@ api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
   const opened = newTabs.get(tabId);
   if (opened && !opened.activated) {
     opened.activated = true;
-    // A script that just woke up doesn't know which tab was in front. Firefox says so here.
-    const last = lastActiveTabs.get(windowId);
-    const previous = last === undefined || last === tabId ? previousTabId : last;
-    settleNewTab(tabId, windowId, opened, previous, shiftHeld)
+    // Startup can note this tab as the one in front before its own events arrive.
+    if (lastActiveTabs.get(windowId) === tabId) lastActiveTabs.delete(windowId);
+    // A script that just woke up doesn't know which tab was in front. Firefox says so here, and in Chromium a
+    // link's tab names the one it came from. If that's a new tab too, look under it.
+    const from = previousTabId ?? opened.opener;
+    const below = newTabs.get(from);
+    opened.under = below?.activated ? below.under : from;
+    settleNewTab(tabId, windowId, opened, shiftHeld)
       .catch((error) => console.error('Could not restore the previous tab', error));
   } else {
     // Selecting a new tab a second time is the user's own choice.
@@ -228,35 +232,45 @@ api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
   }
 });
 
+let placing = Promise.resolve();
+
 // Decide whether a new tab that came to the front stays there.
-async function settleNewTab(tabId, windowId, opened, previous, shift) {
+async function settleNewTab(tabId, windowId, opened, shift) {
   // A page that takes this long to start loading isn't pulled away from someone waiting for it.
   const [byUser] = await Promise.all([Promise.race([opened.byUser, wait(5000, true)]), whenReady(), wait(50)]);
   // Some pages open a blank tab first and fill in the address later.
   const address = byUser || !compiledRules.length ? undefined : await Promise.race([opened.address, wait(1000)]);
+  // One at a time, so a tab that opened over another new one goes back to whichever that one left in front.
+  const turn = placing.then(() => placeNewTab(tabId, windowId, opened, shift, byUser, address));
+  placing = turn.catch(() => {});
+  return turn;
+}
+
+async function placeNewTab(tabId, windowId, opened, shift, byUser, address) {
   newTabs.delete(tabId);
   const [active] = await api.tabs.query({ active: true, windowId });
-  if (active?.id !== tabId) return;
-  // In Chromium, a link's tab names the one it came from.
-  previous ??= await openerInWindow(active, windowId);
-  const shown = active.pendingUrl || active.url;
+  const covered = active?.id !== tabId;
+  if (covered && !newTabs.has(active?.id)) return;
+  const tab = covered ? await getTab(tabId) : active;
+  if (!tab) return;
+  const previous = lastActiveTabs.get(windowId) ?? ((await getTab(opened.under))?.windowId === windowId ? opened.under : undefined);
+  const shown = tab.pendingUrl || tab.url;
   const url = shown && shown !== "about:blank" ? shown : address || shown;
   const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift)
-    || (!opened.fromOutside && await isPickedFromList(active.openerTabId ?? previous));
+    || (!opened.fromOutside && await isPickedFromList(opened.opener ?? previous));
   if (stays) lastActiveTabs.set(windowId, tabId);
+  else if (covered) lastActiveTabs.set(windowId, previous);
   else await api.tabs.update(previous, { active: true });
+}
+
+async function getTab(tabId) {
+  return tabId === undefined ? null : api.tabs.get(tabId).catch(() => null);
 }
 
 // Chromium's bookmark and history pages open tabs as plain links, but only when the user picks an entry.
 async function isPickedFromList(sourceId) {
-  const source = await api.tabs.get(sourceId).catch(() => null);
+  const source = await getTab(sourceId);
   return isBrowserPage(source?.url) && /:\/\/(?:bookmarks|favorites|history)(?:\/|$)/i.test(source.url);
-}
-
-async function openerInWindow({ openerTabId }, windowId) {
-  if (openerTabId === undefined) return undefined;
-  const opener = await api.tabs.get(openerTabId);
-  return opener.windowId === windowId ? opener.id : undefined;
 }
 
 api.tabs.onRemoved.addListener((tabId) => {
@@ -731,7 +745,8 @@ async function init(doMigrate) {
   if (doMigrate) await migrateSettings();
   try {
     const tabs = await api.tabs.query({ active: true });
-    for (const tab of tabs) lastActiveTabs.set(tab.windowId, tab.id);
+    // A new tab that hasn't been decided yet isn't the one being read.
+    for (const tab of tabs) if (!newTabs.has(tab.id)) lastActiveTabs.set(tab.windowId, tab.id);
   } catch {}
   await loadSettings();
 }

@@ -418,6 +418,122 @@ test('a link from another app that wakes the Firefox background script goes behi
     assert.deepEqual(bg.calls, expected);
   }
 });
+// One window that keeps track of its own tabs, with tab 1 in front, for tabs that open on top of each other.
+function openWindow({ reading = readingTab.url, ...options } = {}) {
+  const tabs = new Map([[1, { ...readingTab, url: reading }]]);
+  const view = { front: 1 };
+  const bg = background({ ...options, tabs: {
+    async query() { return [{ ...tabs.get(view.front) }]; },
+    async get(id) { if (!tabs.has(id)) throw new Error(`No tab with id: ${id}`); return { ...tabs.get(id) }; },
+    async update(id) { view.select(id); },
+  } });
+  view.select = id => {
+    const previousTabId = view.front;
+    view.front = id;
+    bg.events.activated({ tabId: id, windowId: 1, ...(options.firefox && { previousTabId }) });
+  };
+  view.open = (id, url, openerTabId) => {
+    const tab = { id, windowId: 1, active: true, openerTabId, ...(options.firefox ? { url: 'about:blank' } : { url: '', pendingUrl: url }) };
+    tabs.set(id, tab);
+    bg.events.created({ ...tab });
+    view.select(id);
+    if (options.firefox) bg.events.committed({ tabId: id, frameId: 0, url: 'about:blank', transitionType: 'link' });
+  };
+  view.link = (id, url, openerTabId) => { view.open(id, url, openerTabId); bg.events.linkTarget({ tabId: id, sourceTabId: openerTabId, url }); };
+  view.load = (id, url, transitionType = 'link') => {
+    Object.assign(tabs.get(id), { url, pendingUrl: undefined });
+    bg.events.committed({ tabId: id, frameId: 0, url, transitionType: options.firefox ? 'link' : transitionType });
+  };
+  if (!options.cold) view.select(1);
+  return Object.assign(view, { bg });
+}
+const OTHER = 'https://example.com/two';
+for (const firefox of [false, true]) for (const cold of [false, true]) {
+  const where = `${firefox ? 'Firefox' : 'Chromium'}, script ${cold ? 'waking' : 'running'}`;
+  test(`two tabs a page opens at once both go behind it (${where})`, async () => {
+    const view = openWindow({ firefox, cold });
+    view.link(7, PAGE, 1);
+    view.link(8, OTHER, 1);
+    await settle();
+    assert.equal(view.front, 1);
+  });
+  test(`two links from another app both go behind the reading tab (${where})`, async () => {
+    for (const slow of [false, true]) {
+      const view = openWindow({ firefox, cold });
+      // Chromium names the tab in front as the opener. Firefox names none.
+      view.open(7, PAGE, firefox ? undefined : 1);
+      if (!slow) view.load(7, PAGE, 'start_page');
+      if (slow) await settle();
+      view.open(8, OTHER, firefox ? undefined : 7);
+      view.load(8, OTHER, 'start_page');
+      if (slow && firefox) view.load(7, PAGE);
+      await settle();
+      assert.equal(view.front, 1, slow ? 'the first one was slow' : 'both were quick');
+    }
+  });
+  test(`a tab a site rule keeps in front stays there when another opens over it (${where})`, async () => {
+    const view = openWindow({ firefox, cold, sync: RULE('fg') });
+    view.link(7, PAGE, 1);
+    view.link(8, OTHER, 1);
+    await settle();
+    assert.equal(view.front, 7);
+  });
+}
+test('a new tab the script sees in front before hearing about it still goes behind', async () => {
+  const view = openWindow();
+  view.front = 7;
+  view.bg.run('lastActiveTabs.clear(); lastActiveTabs.set(1, 7);');
+  view.link(7, PAGE, 1);
+  await settle();
+  assert.equal(view.front, 1);
+});
+test('moving to another tab while a new one is undecided leaves later links going back to that tab', async () => {
+  const view = openWindow({ sync: RULE('fg') });
+  view.open(5, 'chrome://newtab/');
+  view.select(1);
+  view.link(7, PAGE, 1);
+  view.select(5);
+  await settle();
+  assert.equal(view.front, 5);
+  view.link(8, OTHER, 5);
+  await settle();
+  assert.equal(view.front, 5);
+});
+test('with site rules, a tab whose address never arrives still goes behind', async () => {
+  const view = openWindow({ sync: RULE('fg'), faster: 10 });
+  view.open(7, '', 1);
+  view.bg.events.linkTarget({ tabId: 7, sourceTabId: 1, url: 'about:blank' });
+  await settle();
+  assert.equal(view.front, 1);
+});
+test('a tab a page opens while the user looks at History still goes behind', async () => {
+  const view = openWindow({ reading: 'chrome://history/' });
+  view.open(5, PAGE);
+  view.load(5, PAGE, 'typed');
+  await settle();
+  view.select(1);
+  view.link(7, OTHER, 5);
+  await settle();
+  assert.equal(view.front, 1);
+});
+test('a Firefox tab opened behind the page keeps focus when it is selected later', async () => {
+  const bg = background({ firefox: true, faster: 10 });
+  bg.run(`chrome.tabs.query = async () => [{ id: 7, windowId: 1, url: '${PAGE}' }];`);
+  bg.events.activated({ tabId: 1, windowId: 1 });
+  bg.events.created({ id: 7, windowId: 1, active: false, openerTabId: 1, url: 'about:blank' });
+  bg.events.linkTarget({ tabId: 7, sourceTabId: 1, url: PAGE });
+  await new Promise(resolve => setTimeout(resolve, 120));
+  bg.events.activated({ tabId: 7, windowId: 1, previousTabId: 1 });
+  await settle();
+  assert.deepEqual(bg.calls, []);
+});
+test('address bar suggestions name the engine even when typing wakes the script', async () => {
+  const bg = background({ cold: true, sync: { enabledEngines: ['github'] } });
+  bg.run('this.shown = []; chrome.omnibox.setDefaultSuggestion = ({ description }) => { shown.push(description); };');
+  await bg.events.suggest('css grid', () => {});
+  await settle();
+  assert.match(bg.run('shown.join()'), /GitHub/);
+});
 test('a link tab the user selects again while the script is starting keeps focus', async () => {
   const bg = background({ cold: true, tabs: { async query() { return [{ id: 7, windowId: 1, openerTabId: 1, url: PAGE }]; }, async get(id) { return { ...readingTab, id }; } } });
   bg.events.created({ id: 7, windowId: 1, active: true, openerTabId: 1, url: '' });
