@@ -72,6 +72,7 @@ The separate Firefox package requires **Firefox 142 or newer**. Extract it, open
 | Search from the address bar | Type `bs`, a space, then the query |
 | Look up a query while keeping a page visible | Chrome's side panel, with BackgroundSearch selected |
 | Back up settings or restore them | Export and Import in Search Engines |
+| Add engines someone shared with you | Add to My Settings in Search Engines |
 
 With YouTube enabled, `bs !yt browser tabs` chooses YouTube. `bs !gh browser tabs` chooses GitHub when enabled. Engine-name prefixes also work. Hold Shift on a normal web page to invert the default foreground/background behavior. An explicit site rule still wins.
 

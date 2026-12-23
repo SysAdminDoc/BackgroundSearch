@@ -573,6 +573,29 @@ test('the engine list asks no website for icons', async () => {
   assert.match(google.src, /^data:image\/png;base64,/);
   assert.deepEqual([custom.className, custom.textContent, custom.src, custom.style.background], ['icon', 'T', undefined, undefined]);
 });
+test('adding a file to the settings keeps what is there and adds the rest once', async () => {
+  const mine = { ...MY_SETTINGS, engineGroupMap: { custom_1: 'grp_1' } }, page = await settingsPage(mine);
+  const added = { id: 'custom_2', name: 'Parts', url: 'https://parts.example/?q=%s' }, off = { id: 'custom_3', name: 'Off', url: 'https://off.example/?q=%s' };
+  const file = { quickMenu: false, themeMode: 'dark', enabledEngines: ['custom_2', 'bing'], fgEngines: ['custom_2'], windowEngines: ['custom_1'], engineOrder: ['custom_2'],
+    customEngines: [{ id: 'custom_1', name: 'Not mine', url: 'https://other.example/?q=%s' }, added, off],
+    engineGroups: [{ id: 'grp_1', name: 'Theirs' }, { id: 'grp_2', name: 'Shop' }], engineGroupMap: { custom_1: 'grp_2', custom_2: 'grp_2', google: 'grp_2', custom_gone: 'grp_2', custom_3: 'grp_gone' },
+    siteRules: [{ pattern: 'a.example', type: 'exact', action: 'bg' }, { pattern: 'a.example', type: 'glob', action: 'bg' }] };
+  const add = async () => {
+    await page.click(page.nodes.addConfig);
+    await page.click(page.nodes.importFile, 'change', { target: { files: [{ text: async () => JSON.stringify(file) }] } });
+  };
+  await add();
+  assert.equal(page.toast(), 'Added to your settings Undo');
+  const { _schemaVersion, ...saved } = page.saved(), untouched = Object.fromEntries(Object.keys(mine).map(key => [key, saved[key]]));
+  assert.deepEqual(untouched, { ...mine, enabledEngines: ['google', 'custom_1', 'custom_2'], fgEngines: ['custom_1', 'custom_2'],
+    customEngines: [...mine.customEngines, added, off], engineGroups: [...mine.engineGroups, { id: 'grp_2', name: 'Shop' }],
+    engineGroupMap: { custom_1: 'grp_1', custom_2: 'grp_2', google: 'grp_2' }, siteRules: [...mine.siteRules, file.siteRules[1]] });
+  await add();
+  assert.deepEqual(page.saved(), { _schemaVersion, ...saved }, 'the same file again adds nothing');
+  await page.click(page.nodes.importConfig);
+  await page.click(page.nodes.importFile, 'change', { target: { files: [{ text: async () => JSON.stringify(file) }] } });
+  assert.deepEqual([page.saved().customEngines, page.saved().themeMode], [file.customEngines, 'dark'], 'Import still replaces everything');
+});
 for (const [what, change, message, after] of [
   ['resetting the features', page => page.click(page.nodes.resetFeatures), 'Features reset', { quickMenu: false, siteRules: [], omniboxEngineId: '' }],
   ['resetting the engines', page => page.click(page.nodes.resetEngines), 'Search engines reset', { customEngines: [], enabledEngines: ['google'], engineGroupMap: {} }],

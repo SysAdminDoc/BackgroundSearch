@@ -56,7 +56,8 @@ Some pages open a blank tab and fill in the address a moment later. If you have 
 - In Firefox, Import in the popup opens the settings in a tab first, because Firefox closes the popup when a file window opens.
 - Firefox uses an unsigned temporary installation. It has no side panel. No permanent signed Firefox package is included.
 - Browser sync holds about 100 KB of settings, which is room for several hundred custom engines or rules. If saving fails, the popup keeps your last saved settings and says which list to shorten. There's no local-only fallback. Export a backup before you shorten it.
-- Reset, Import and the remove buttons show an Undo button for ten seconds. After that, an exported backup is the way back.
+- Import replaces your settings with the ones in the file. **Add to My Settings** keeps yours and adds the custom engines, groups and site rules you don't have yet, which is handy when someone shares a few engines with you.
+- Reset, Import, Add to My Settings and the remove buttons show an Undo button for ten seconds. After that, an exported backup is the way back.
 - Site permissions, browser policy or other extensions can affect tab activation. A new-window engine opens a separate browser window.
 
 ## Build and verification

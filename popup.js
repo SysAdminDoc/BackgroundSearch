@@ -28,6 +28,7 @@ const DEFAULTS = {
 
 let settings = {};
 let inTab = false; // The same page is the toolbar popup and the settings tab.
+let addToSettings = false; // Whether the file being picked adds to the settings or replaces them.
 
 function applyTheme(mode) {
   document.documentElement.dataset.theme = mode || "system";
@@ -886,13 +887,34 @@ function exportConfig() {
 }
 
 // Firefox closes the popup when a file window opens, and the import stops with it. There, it runs in a tab.
-async function importConfig() {
+async function pickFile(add) {
   if (api.runtime.getBrowserInfo && !inTab) {
     await api.tabs.create({ url: api.runtime.getURL("popup.html#import") });
     window.close();
     return;
   }
+  addToSettings = add;
   document.getElementById("importFile").click();
+}
+
+// Adds the engines, groups and rules that aren't here yet. Where both have one, the user's own stays as it is.
+function addImported(imported) {
+  const isNew = (list, key) => { const have = new Set(list.map(key)); return (item) => !have.has(key(item)); };
+  const byId = ({ id }) => id, byPattern = ({ pattern, type }) => `${type} ${pattern}`;
+  const engines = (imported.customEngines || []).filter(isNew(settings.customEngines, byId));
+  const groups = (imported.engineGroups || []).filter(isNew(settings.engineGroups, byId));
+  const rules = (imported.siteRules || []).filter(isNew(settings.siteRules, byPattern));
+  settings.customEngines.push(...engines);
+  settings.engineGroups.push(...groups);
+  settings.siteRules.push(...rules);
+  // A new engine arrives the way the file had it: on or off, and with its own way of opening.
+  for (const key of ["enabledEngines", "fgEngines", "windowEngines"]) {
+    settings[key].push(...engines.map(byId).filter((id) => imported[key]?.includes(id) && !settings[key].includes(id)));
+  }
+  for (const [id, group] of Object.entries(imported.engineGroupMap || {})) {
+    const fits = settings.engineGroups.some((g) => g.id === group) && getOrderedEngines().some((e) => e.id === id);
+    if (fits) settings.engineGroupMap[id] ??= group;
+  }
 }
 
 document.getElementById("openInTab").addEventListener("click", async (e) => {
@@ -902,7 +924,8 @@ document.getElementById("openInTab").addEventListener("click", async (e) => {
 });
 
 document.getElementById("exportConfig").addEventListener("click", exportConfig);
-document.getElementById("importConfig").addEventListener("click", importConfig);
+document.getElementById("importConfig").addEventListener("click", () => pickFile(false));
+document.getElementById("addConfig").addEventListener("click", () => pickFile(true));
 
 document.getElementById("importFile").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -913,6 +936,7 @@ document.getElementById("importFile").addEventListener("change", async (e) => {
     const imported = sanitizeImport(raw);
     const slow = imported.siteRules?.find((rule) => rule.type === "regex" && hasNestedRepeat(rule.pattern));
     if (slow) showToast(`Nothing imported. The rule ${slow.pattern} repeats a group that repeats inside, so it could freeze the browser.`, true);
+    else if (addToSettings) await changeWithUndo("Added to your settings", () => addImported(imported));
     else await changeWithUndo("Config imported", () => { settings = { ...structuredClone(DEFAULTS), ...imported }; });
   } catch {
     showToast("Invalid config file", true);
@@ -961,7 +985,7 @@ async function renderTopEngines() {
 load().then(() => {
   api.runtime.sendMessage({ type: "resetBadge" }).catch(() => {});
   if (location.hash === "#import") {
-    showNote("Click Import below to choose your file. Firefox closes the small settings window when a file window opens, so importing happens here.");
+    showNote("Click Import or Add to My Settings below to choose your file. Firefox closes the small settings window when a file window opens, so importing happens here.");
   }
   showProblem();
 });
