@@ -4,7 +4,7 @@ Start with the [installation steps](../README.md#install-in-a-few-minutes). An o
 
 ## Choose your engines
 
-Open the toolbar popup and filter the list by name. Enabling an engine adds it to the right-click menu and optional Quick Menu. The BG button keeps results in a background tab. Click it to cycle through FG (foreground tab), WIN (new window), then BG again.
+Open the toolbar popup and filter the list by name. If you'd like more room, **Open in a tab** at the bottom shows the same settings on a full page. Enabling an engine adds it to the right-click menu and optional Quick Menu. The BG button keeps results in a background tab. Click it to cycle through FG (foreground tab), WIN (new window), then BG again.
 
 Drag an engine row to change its order. Filtering temporarily disables dragging. For named submenus, open **Tab behavior, appearance and site rules**, add a group, then assign engines using the dropdown on each row. Groups affect the right-click menu, not Quick Menu's compact layout.
 
@@ -49,7 +49,7 @@ Some pages open a blank tab and fill in the address a moment later. If you have 
 - Search-provider results, accounts and paid access depend on the provider. Presets don't provide subscriptions or bypass restrictions.
 - Clipboard search requires permission and a page where the browser permits clipboard access. It reads only after you request it. Pages served over plain HTTP don't allow it at all. If a clipboard or image search can't open, the toolbar icon shows an exclamation mark and the popup says why.
 - Reverse-image search sends a publicly reachable image URL. An image built into the page itself has no address to send. A provider usually can't fetch an image behind your login or a local file URL either.
-- In Firefox, Import opens the settings in a tab first, because Firefox closes the popup when a file window opens.
+- In Firefox, Import in the popup opens the settings in a tab first, because Firefox closes the popup when a file window opens.
 - Firefox uses an unsigned temporary installation. It has no Chrome side panel or automatic tab groups. No permanent signed Firefox package is included.
 - Browser sync holds about 100 KB of settings, which is room for several hundred custom engines or rules. If saving fails, the popup keeps your last saved settings and says which list to shorten. There's no local-only fallback. Export a backup before you shorten it.
 - Reset, Import and the remove buttons show an Undo button for ten seconds. After that, an exported backup is the way back.

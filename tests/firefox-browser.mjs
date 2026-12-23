@@ -152,11 +152,21 @@ try {
   assert.ok(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', [reading + 'outside']), 'The link from another app did not open its tab');
   report.checks.push('A link from another app stays behind the reading page in Firefox');
 
-  // Firefox closes the popup when a file window opens, so Import moves to a tab.
-  await driver.openExtensionPage(origin + 'popup.html');
-  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 29, 'Engine list did not load');
+  // Firefox closes the popup when a file window opens, so Import moves to a tab. This opens the real toolbar popup.
   const handles = await driver.request('GET', '/window/handles');
-  await driver.executeSync("document.getElementById('importConfig').click();");
+  await inChrome('const { extension } = WebExtensionPolicy.getByID(arguments[0]); extension.apiManager.global.browserActionFor(extension).triggerAction(w);', [report.extensionId]);
+  const pressImport = `const timer = content.setInterval(() => {
+    if (content.document.querySelectorAll('#engineList .toggle-row').length !== 29) return;
+    content.clearInterval(timer);
+    content.document.getElementById('importConfig').click();
+  }, 100);`;
+  let popupFound = false;
+  for (let i = 0; i < 50 && !popupFound; i++) {
+    await delay(100);
+    popupFound = await inChrome(`const popup = w.document.querySelector('.webextension-popup-browser');
+      popup?.messageManager?.loadFrameScript('data:,' + encodeURIComponent(arguments[0]), false); return Boolean(popup?.messageManager);`, [pressImport]);
+  }
+  assert.ok(popupFound, 'The toolbar popup did not open');
   let importTab;
   for (let i = 0; i < 50 && !importTab; i++) { await delay(100); importTab = (await driver.request('GET', '/window/handles')).find(handle => !handles.includes(handle)); }
   assert.ok(importTab, 'Import did not open its tab');
@@ -179,7 +189,7 @@ try {
   await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 229, '200 custom engines did not show');
   assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
   fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
-  report.checks.push('Import opens in a tab in Firefox, and 200 custom engines and 200 site rules save in its sync storage');
+  report.checks.push('Import in the Firefox popup opens a tab, and 200 custom engines and 200 site rules save in its sync storage');
 
   const find = async (value, parent = '') => (await driver.request('POST', `${parent}/elements`, { using: 'css selector', value })).map(found => Object.values(found)[0]);
   const askedBefore = outside().length;

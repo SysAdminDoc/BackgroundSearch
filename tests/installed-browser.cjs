@@ -69,7 +69,18 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   context.on('page', page => page.on('pageerror', error => report.pageErrors.push({ url: page.url(), message: error.message })));
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
+  // The browser reuses an open settings tab, so this goes before the page below, which has the same address.
+  const [settingsTab] = await Promise.all([context.waitForEvent('page'), worker.evaluate(() => chrome.runtime.openOptionsPage())]);
+  await settingsTab.setViewportSize({ width: 1100, height: 700 });
+  await settingsTab.locator('[data-engine-id="pubmed"]').waitFor();
+  assert.equal(await settingsTab.evaluate(() => [document.getElementById('engineList'), document.body].some(box => box.scrollHeight > box.clientHeight)), false, 'Settings scroll inside themselves in a tab');
+  assert.equal(await settingsTab.locator('#openInTab').isVisible(), false);
+  await screenshot(settingsTab, 'settings-tab');
+  await settingsTab.close();
+  passed('Settings open in a tab, where the engine list has no scroll bar of its own');
   const popup = await context.newPage();
+  // Playwright can't open the toolbar popup itself, so this tab is told it isn't one.
+  await popup.addInitScript(() => { chrome.tabs.getCurrent = async () => undefined; });
   await popup.goto(`${extensionOrigin}/popup.html`);
   await popup.locator('[data-engine-id="google"]').waitFor();
   assert.equal(await popup.locator('#engineList .toggle-row').count(), 29);

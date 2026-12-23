@@ -488,7 +488,7 @@ function popup() {
   return code => vm.runInContext(code, ctx);
 }
 // The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
-async function settingsPage(stored, { firefox, hash = '' } = {}) {
+async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
   const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [];
   let changed;
   const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
@@ -496,8 +496,8 @@ async function settingsPage(stored, { firefox, hash = '' } = {}) {
     replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
-  const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }) },
-    tabs: { async create({ url }) { did.push(url); } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
+  const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }), async openOptionsPage() { did.push('settings tab'); } },
+    tabs: { async create({ url }) { did.push(url); }, async getCurrent() { return tab && { id: 1 }; } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
     sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
   const ctx = vm.createContext({ chrome, document, location: { hash }, window: { close() { did.push('closed'); } }, URL, structuredClone, TextEncoder, console, clearTimeout() {},
@@ -545,7 +545,8 @@ for (const [what, change, message, after] of [
 }
 for (const [where, options, expected] of [
   ['the Firefox popup, which closes when a file window opens', { firefox: true }, ['popup.html#import', 'closed']],
-  ['the tab Firefox imports from', { firefox: true, hash: '#import' }, ['file window']],
+  ['the tab Firefox imports from', { firefox: true, tab: true, hash: '#import' }, ['file window']],
+  ['the Firefox settings tab', { firefox: true, tab: true }, ['file window']],
   ['the Chrome popup', {}, ['file window']],
 ]) {
   test(`Import in ${where}`, async () => {
@@ -554,6 +555,12 @@ for (const [where, options, expected] of [
     assert.deepEqual(page.did, expected);
   });
 }
+test('the popup offers the settings tab, and the tab does not', async () => {
+  const popup = await settingsPage({}), tab = await settingsPage({}, { tab: true });
+  assert.deepEqual([popup.nodes.openInTab.hidden, tab.nodes.openInTab.hidden], [false, true]);
+  await popup.click(popup.nodes.openInTab, 'click', { preventDefault() { popup.did.push('stayed put'); } });
+  assert.deepEqual(popup.did, ['stayed put', 'settings tab', 'closed']);
+});
 test('no setting mentions an engine once it is removed', async () => {
   const page = await settingsPage(MY_SETTINGS);
   await page.run(`deleteCustomEngine('custom_1')`);
