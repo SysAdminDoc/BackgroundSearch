@@ -12,9 +12,8 @@ let statsQueue = Promise.resolve();
 
 function trackEngineUse(engineId, tab) {
   if (tab?.incognito) return Promise.resolve(); // Nothing from a private window is stored.
-  const next = statsQueue.then(() => recordEngineUse(engineId));
-  statsQueue = next.catch(error => console.error('Could not save engine usage', error));
-  return next;
+  statsQueue = statsQueue.then(() => recordEngineUse(engineId)).catch(error => console.error('Could not save engine usage', error));
+  return statsQueue;
 }
 
 async function recordEngineUse(engineId) {

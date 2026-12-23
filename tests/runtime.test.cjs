@@ -411,6 +411,15 @@ test('a search the browser or the engine address makes impossible says so', asyn
     assert.match(bg.stored.session.problem || '', /couldn't open/, what);
   }
 });
+test('a search that opened is not called a failure when only its count cannot be saved', async () => {
+  const bg = background({ cold: true });
+  bg.ctx.console = { error() {} };
+  bg.run(`chrome.storage.local.set = async () => { throw new Error('No space left'); }`);
+  bg.events.contextClick({ menuItemId: 'search_google', selectionText: 'css' }, readingTab);
+  await settle();
+  assert.equal(urls(bg).length, 1);
+  assert.equal(bg.stored.session.problem, undefined);
+});
 test('reverse image search explains an image it cannot send', async () => {
   for (const [srcUrl, sent] of [['data:image/png;base64,AAAA', 0], ['blob:https://example.org/1', 0], ['https://example.org/a.png', 1]]) {
     const bg = background({ cold: true });
