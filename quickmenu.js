@@ -11,18 +11,20 @@
   let shadow = null;
 
   async function loadConfig() {
-    engines = await api.runtime.sendMessage({ type: 'getEngines' });
-    if (!Array.isArray(engines)) throw new Error('Could not load search engines.');
     const data = await api.storage.sync.get({
       quickMenu: false,
       enabledEngines: ["google"],
       customEngines: [],
       engineOrder: [],
     });
-    enabled = data.quickMenu;
+    enabled = false;
+    // Asking for the engines starts the background script, so pages only do it when the menu is on.
+    if (!data.quickMenu) return;
+    const builtIn = await api.runtime.sendMessage({ type: 'getEngines' });
+    if (!Array.isArray(builtIn)) throw new Error('Could not load search engines.');
     enabledIds = data.enabledEngines;
     const custom = data.customEngines || [];
-    const all = [...engines, ...custom];
+    const all = [...builtIn, ...custom];
     const order = data.engineOrder || [];
     if (order.length > 0) {
       const byId = new Map(all.map((e) => [e.id, e]));
@@ -34,6 +36,7 @@
     } else {
       engines = all;
     }
+    enabled = true;
   }
 
   function createMenu() {
@@ -75,6 +78,8 @@
       try {
         const domain = new URL(engine.url.replace("%s", "test")).hostname;
         const img = document.createElement("img");
+        // Otherwise the icon service would be told which site the user is reading.
+        img.referrerPolicy = "no-referrer";
         img.src = `https://www.google.com/s2/favicons?domain=${domain}&sz=16`;
         img.addEventListener("error", () => {
           img.remove();
@@ -120,6 +125,8 @@
   document.addEventListener("mouseup", (e) => {
     // Web pages can send clicks of their own. Only the user's count.
     if (!enabled || !e.isTrusted || e.button !== 0) return;
+    // A click on the menu isn't a new selection. Drawing it again would wipe the "!" on a search that failed.
+    if (e.target === menuEl) return;
     setTimeout(() => {
       const sel = window.getSelection();
       const text = sel?.toString().trim();

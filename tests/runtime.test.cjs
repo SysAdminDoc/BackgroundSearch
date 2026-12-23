@@ -115,6 +115,66 @@ test('background tab messages reject non-web URLs', async () => {
   await Promise.resolve();
   assert.equal(bg.calls.length, 0);
 });
+// Just enough of a page for the Quick Menu: it keeps the elements it's given and hands back their listeners.
+async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 'github'] }, reply = { ok: true } } = {}) {
+  const page = {}, messages = [];
+  const element = tagName => ({ tagName, children: [], style: {}, on: {}, offsetWidth: 100, offsetHeight: 40,
+    classList: { add() {}, remove() {} }, setAttribute() {}, remove() {},
+    append(...nodes) { this.children.push(...nodes); }, appendChild(node) { this.children.push(node); },
+    replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; }, contains(node) { return node === this; },
+    attachShadow() { this.shadow = element('shadow'); this.shadow.getElementById = () => this.shadow.children.find(node => node.id === 'menu'); return this.shadow; } });
+  const document = { ...element('document'), createElement: element, createTextNode: text => ({ text }), documentElement: element('html') };
+  const window = { innerWidth: 1000, innerHeight: 800, getSelection: () => 'css grid' };
+  let changed;
+  const chrome = { storage: { sync: { async get(defaults) { return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
+    runtime: { async sendMessage(msg) { messages.push(msg); return msg.type === 'getEngines' ? JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8')) : reply; } } };
+  vm.runInContext(fs.readFileSync(path.join(root, 'quickmenu.js'), 'utf8'),
+    vm.createContext({ chrome, document, window, URL, setTimeout, console: { error() {} } }));
+  const pause = () => new Promise(resolve => setTimeout(resolve, 30));
+  await pause();
+  page.select = async (event = {}) => { document.on.mouseup({ isTrusted: true, button: 0, clientX: 5, clientY: 5, target: document.documentElement, ...event }); await pause(); };
+  page.host = () => document.documentElement.children[0];
+  page.buttons = () => page.host()?.shadow.getElementById().children || [];
+  page.press = async (button, isTrusted = true) => { await page.select({ target: page.host() }); await button.on.click({ isTrusted, stopPropagation() {} }); await pause(); };
+  page.set = async settings => { Object.assign(sync, settings); changed(Object.fromEntries(Object.keys(settings).map(key => [key, { newValue: settings[key] }])), 'sync'); await pause(); };
+  return { ...page, messages };
+}
+test('the Quick Menu asks the background script for nothing while it is off, and works once it is turned on', async () => {
+  const page = await quickMenu({ sync: { quickMenu: false, enabledEngines: ['google'] } });
+  await page.select();
+  assert.deepEqual(page.messages, []);
+  assert.equal(page.buttons().length, 0);
+  await page.set({ quickMenu: true });
+  await page.select();
+  assert.equal(page.buttons().length, 1);
+});
+test('the Quick Menu ignores clicks a web page fakes', async () => {
+  const page = await quickMenu();
+  await page.select({ isTrusted: false });
+  assert.equal(page.buttons().length, 0);
+  await page.select();
+  assert.equal(page.buttons().length, 2);
+  await page.press(page.buttons()[0], false);
+  assert.equal(page.messages.filter(msg => msg.type === 'quickMenuSearch').length, 0);
+  await page.press(page.buttons()[0]);
+  assert.equal(page.messages.filter(msg => msg.type === 'quickMenuSearch').length, 1);
+});
+test('a Quick Menu search that fails keeps its mark', async () => {
+  const page = await quickMenu({ reply: { ok: false, error: 'Choose an enabled search engine.' } });
+  await page.select();
+  const [button] = page.buttons();
+  await page.press(button);
+  assert.equal(page.buttons()[0], button, 'the menu was drawn again');
+  assert.equal(button.textContent, '!');
+  assert.equal(button.title, 'Choose an enabled search engine.');
+});
+test('Quick Menu icons are fetched without naming the page being read', async () => {
+  const page = await quickMenu();
+  await page.select();
+  const icons = page.buttons().map(button => button.children.find(node => node.tagName === 'img'));
+  assert.equal(icons.length, 2);
+  for (const icon of icons) assert.equal(icon.referrerPolicy, 'no-referrer');
+});
 test('concurrent engine usage is not lost', async () => {
   const bg = background();
   await Promise.all([bg.run(`trackEngineUse('google')`), bg.run(`trackEngineUse('github')`)]);
