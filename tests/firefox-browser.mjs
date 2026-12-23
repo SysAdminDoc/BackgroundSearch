@@ -182,6 +182,7 @@ try {
 } finally {
   try { await driver?.end(); } catch (error) { report.teardownError = error.message; process.exitCode = 1; }
   try { await stopProcess(driver?.process); } catch (error) { report.teardownError = error.message; process.exitCode = 1; }
+  proxy.closeAllConnections();
   await new Promise(resolve => proxy.close(resolve));
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({output, ...report}, null, 2));

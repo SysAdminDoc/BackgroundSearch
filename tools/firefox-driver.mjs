@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 
@@ -9,7 +9,9 @@ export function findFirefoxBinary() {
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function stopProcess(child) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  child.kill();
+  // Firefox is a child of the driver. On Windows it keeps running when only the driver is stopped.
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+  else child.kill();
   for (let i = 0; i < 30 && child.exitCode === null && child.signalCode === null; i++) await delay(100);
   if (child.exitCode === null && child.signalCode === null) throw new Error('Owned geckodriver did not exit.');
 }
@@ -43,14 +45,15 @@ export class WebDriverClient {
           'browser.aboutwelcome.enabled': false, 'toolkit.telemetry.enabled': false,
           'datareporting.policy.dataSubmissionEnabled': false, 'app.update.auto': false,
         } },
-      } } }, 60000); // Starting the browser can take a while on a busy computer.
+      } } });
       client.session = session.sessionId;
       client.browserVersion = session.capabilities.browserVersion;
       return client;
     } catch (error) { await stopProcess(client.process); throw error; }
   }
-  async raw(method, route, body, limit = 20000) {
-    const response = await fetch(this.base + route, { method, signal: AbortSignal.timeout(limit),
+  async raw(method, route, body) {
+    // Any step can take a while on a busy computer.
+    const response = await fetch(this.base + route, { method, signal: AbortSignal.timeout(60000),
       headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const result = await response.json();
     if (!response.ok || result.value?.error) throw new Error(result.value?.message || `WebDriver HTTP ${response.status}`);
