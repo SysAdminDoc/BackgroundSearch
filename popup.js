@@ -20,12 +20,24 @@ const DEFAULTS = {
   engineGroups: [],
   engineGroupMap: {},
   windowEngines: [],
+  besideEngines: [],
   themeMode: "system",
   siteRules: [],
   engineOrder: [],
   middleClickCapture: false,
   quickMenu: false,
 };
+
+// Where an engine's results open, in the order its button steps through them. An engine in none of the lists opens in
+// back. Only Chrome 155 and later can put a result beside the page.
+const TARGETS = [
+  { label: "BG" },
+  { label: "FG", list: "fgEngines", look: "fg" },
+  { label: "WIN", list: "windowEngines", look: "win" },
+  { label: "BESIDE", list: "besideEngines", look: "beside" },
+];
+const TARGET_LISTS = TARGETS.slice(1).map(({ list }) => list);
+if (!api.tabs.createSplit) TARGETS.pop();
 
 let settings = {};
 let inTab = false; // The same page is the toolbar popup and the settings tab.
@@ -142,10 +154,7 @@ function renderEngines(filter = "") {
     row.dataset.engineId = engine.id;
 
     const isCustom = engine.id.startsWith("custom_");
-    const isFg = (settings.fgEngines || []).includes(engine.id);
-    const isWin = (settings.windowEngines || []).includes(engine.id);
-    const targetLabel = isWin ? "WIN" : isFg ? "FG" : "BG";
-    const badgeClass = isWin ? "bg-badge win" : isFg ? "bg-badge fg" : "bg-badge";
+    const target = targetOf(engine.id);
 
     const toggleLabel = document.createElement("div");
     toggleLabel.className = "toggle-label";
@@ -195,11 +204,11 @@ function renderEngines(filter = "") {
     }
 
     const badge = document.createElement("button");
-    badge.className = badgeClass;
-    badge.title = "Cycle: BG / FG / Window";
-    badge.setAttribute('aria-label', `Open ${engine.name} results: ${targetLabel}. Click to change.`);
+    badge.className = target.look ? `bg-badge ${target.look}` : "bg-badge";
+    badge.title = `Cycle: ${TARGETS.map(({ label }) => label).join(" / ")}`;
+    badge.setAttribute('aria-label', `Open ${engine.name} results: ${target.label}. Click to change.`);
     badge.dataset.engine = engine.id;
-    badge.textContent = targetLabel;
+    badge.textContent = target.label;
     row.appendChild(badge);
 
     let deleteBtn = null;
@@ -369,11 +378,10 @@ async function changeWithUndo(message, change) {
   showSettings();
   showToast(message, false, async () => {
     for (const key of Object.keys(DEFAULTS)) settings[key] = withoutChange(before[key], after[key], settings[key]);
-    // An engine set to open another way since then keeps that, instead of ending up in both lists.
-    const both = settings.fgEngines.filter((id) => settings.windowEngines.includes(id));
-    const moved = both.filter((id) => before.fgEngines.includes(id) !== before.windowEngines.includes(id));
-    for (const key of ["fgEngines", "windowEngines"]) {
-      settings[key] = settings[key].filter((id) => !moved.includes(id) || !before[key].includes(id));
+    // An engine set to open another way since then keeps that, instead of ending up in two lists.
+    const listsWith = (state, id) => TARGET_LISTS.filter((key) => state[key].includes(id)).length;
+    for (const key of TARGET_LISTS) {
+      settings[key] = settings[key].filter((id) => listsWith(settings, id) < 2 || listsWith(before, id) !== 1 || !before[key].includes(id));
     }
     if (!(await save())) return;
     showSettings();
@@ -510,7 +518,7 @@ function sanitizeImport(imported) {
     }
     clean[key] = imported[key];
   }
-  for (const key of ['enabledEngines', 'fgEngines', 'windowEngines', 'engineOrder']) {
+  for (const key of ['enabledEngines', ...TARGET_LISTS, 'engineOrder']) {
     if (clean[key]?.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(id))) throw new Error(`Invalid ${key}.`);
   }
   const ids = new Set();
@@ -611,7 +619,7 @@ function deleteCustomEngine(id) {
   const { name } = settings.customEngines.find((e) => e.id === id);
   return changeWithUndo(`Removed ${name}`, () => {
     settings.customEngines = settings.customEngines.filter((e) => e.id !== id);
-    for (const key of ["enabledEngines", "fgEngines", "windowEngines", "engineOrder"]) {
+    for (const key of ["enabledEngines", ...TARGET_LISTS, "engineOrder"]) {
       settings[key] = settings[key].filter((e) => e !== id);
     }
     delete settings.engineGroupMap[id];
@@ -690,25 +698,16 @@ document.getElementById("newEngineUrl").addEventListener("input", (e) => {
   e.target.style.borderColor = "";
 });
 
-// Engine Target Cycle (BG -> FG -> WIN -> BG)
+// Engine Target Cycle
+
+function targetOf(id) {
+  return TARGETS.findLast(({ list }) => settings[list]?.includes(id)) || TARGETS[0];
+}
 
 async function cycleEngineTarget(id) {
-  const fgEngines = settings.fgEngines || [];
-  const winEngines = settings.windowEngines || [];
-  const isFg = fgEngines.includes(id);
-  const isWin = winEngines.includes(id);
-
-  if (isWin) {
-    // WIN -> BG
-    settings.windowEngines = winEngines.filter((e) => e !== id);
-  } else if (isFg) {
-    // FG -> WIN
-    settings.fgEngines = fgEngines.filter((e) => e !== id);
-    settings.windowEngines = [...winEngines, id];
-  } else {
-    // BG -> FG
-    settings.fgEngines = [...fgEngines, id];
-  }
+  const next = TARGETS[(TARGETS.indexOf(targetOf(id)) + 1) % TARGETS.length];
+  for (const key of TARGET_LISTS) settings[key] = settings[key].filter((e) => e !== id);
+  if (next.list) settings[next.list].push(id);
   if (!(await save())) return;
   renderEngines(document.getElementById("filterInput").value);
 }
@@ -903,7 +902,7 @@ function resetSettings(message, keys) {
 document.getElementById("resetFeatures").addEventListener("click", () => resetSettings("Features reset",
   ["bgTabsEnabled", "searchEnabled", "searchAll", "groupResults", "searchLines", "editSearch", "middleClickCapture", "quickMenu", "tabPlacement", "omniboxEngineId", "themeMode", "siteRules"]));
 document.getElementById("resetEngines").addEventListener("click", () => resetSettings("Search engines reset",
-  ["enabledEngines", "fgEngines", "windowEngines", "customEngines", "engineGroups", "engineGroupMap", "engineOrder"]));
+  ["enabledEngines", ...TARGET_LISTS, "customEngines", "engineGroups", "engineGroupMap", "engineOrder"]));
 
 // Export / Import
 
@@ -940,7 +939,7 @@ function addImported(imported) {
   settings.engineGroups.push(...groups);
   settings.siteRules.push(...rules);
   // A new engine arrives the way the file had it: on or off, and with its own way of opening.
-  for (const key of ["enabledEngines", "fgEngines", "windowEngines"]) {
+  for (const key of ["enabledEngines", ...TARGET_LISTS]) {
     settings[key].push(...engines.map(byId).filter((id) => imported[key]?.includes(id) && !settings[key].includes(id)));
   }
   for (const [id, group] of Object.entries(imported.engineGroupMap || {})) {

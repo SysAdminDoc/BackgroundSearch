@@ -47,6 +47,7 @@ const DEFAULTS = {
   engineGroups: [],
   engineGroupMap: {},
   windowEngines: [],
+  besideEngines: [],
   siteRules: [],
   engineOrder: [],
   middleClickCapture: false,
@@ -564,10 +565,27 @@ async function readSelection(tabId, frameId = 0) {
   return (answer?.result || "").trim();
 }
 
+// Chrome 155 can show a result beside its page. A page shares its place with one tab at most, so an earlier result
+// makes room and becomes an ordinary tab. Where this isn't possible, the result opens in back.
+async function openBeside(url, engine, text, tab) {
+  if (!api.tabs.createSplit || !tab || !settings.besideEngines.includes(engine.id)) return null;
+  try {
+    if (tab.splitViewId >= 0) await api.tabs.unsplit(tab.splitViewId);
+    return await createResultTab({ url, openerTabId: tab.id, splitWithTabId: tab.id }, engine, text);
+  } catch (error) {
+    console.error("The result could not open beside the page", error);
+    return null;
+  }
+}
+
 // Opens the result after the given tab, which is the one the search came from unless there are several.
 async function searchWithEngine(engine, text, tab, after = tab) {
   const url = engineNavigationUrl(engine, text, tab);
-  if ((settings.windowEngines || []).includes(engine.id)) {
+  // Of several results, only the first fits beside the page.
+  const beside = after === tab && await openBeside(url, engine, text, tab);
+  if (beside) {
+    after = beside;
+  } else if ((settings.windowEngines || []).includes(engine.id)) {
     const { tabs: [first] } = await api.windows.create({ url, focused: true });
     await searchBlankTab(first.id, engine, text);
   } else {

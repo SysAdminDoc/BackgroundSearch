@@ -28,7 +28,7 @@ BackgroundSearch opens search results behind the page you're reading. Select tex
 
 Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTube, MDN and Kagi. **Browser default** searches with whatever engine your browser itself is set to use. Only enabled engines appear in search menus.
 
-- The optional Quick Menu puts your chosen engines beside selected text. Results use each engine's background, foreground or new-window setting.
+- The optional Quick Menu puts your chosen engines beside selected text. Results use each engine's background, foreground or new-window setting. Chrome 155 and newer can also show a result beside the page.
 - Put several engines in a named right-click submenu. Search All opens results for every enabled engine and puts the result tabs in a group.
 - Set a hostname rule for a site that should always open a foreground tab. Rules can be exact names, wildcards or regular expressions.
 - Add your own GET or POST engine, import a compatible OpenSearch descriptor, or back up the entire configuration to JSON.

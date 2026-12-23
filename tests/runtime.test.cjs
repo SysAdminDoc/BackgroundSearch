@@ -580,14 +580,14 @@ test('POST navigation expands query and page fields without executing non-web UR
 
 function popup() {
   const node = { addEventListener() {}, addListener() {} };
-  const ctx = vm.createContext({ chrome: { permissions: { onAdded: node, onRemoved: node }, runtime: { getURL: name => name }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
+  const ctx = vm.createContext({ chrome: { permissions: { onAdded: node, onRemoved: node }, tabs: {}, runtime: { getURL: name => name }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
     document: { getElementById() { return node; }, querySelectorAll() { return []; } },
     fetch: () => new Promise(() => {}) });
   runScripts(ctx, 'store.js', 'popup.js');
   return code => vm.runInContext(code, ctx);
 }
 // The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
-async function settingsPage(stored, { firefox, tab, hash = '', answer = true } = {}) {
+async function settingsPage(stored, { firefox, tab, split, hash = '', answer = true } = {}) {
   const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [], granted = new Set(), access = [];
   let changed;
   const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
@@ -600,7 +600,7 @@ async function settingsPage(stored, { firefox, tab, hash = '', answer = true } =
   const chrome = { permissions: { onAdded: { addListener(fn) { access.push(fn); } }, onRemoved: { addListener(fn) { access.push(fn); } }, request: grant('add'), remove: grant('delete'), async contains({ permissions: [name] }) { return granted.has(name); } },
     runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }), async openOptionsPage() { did.push('settings tab'); } },
     windows: { async getCurrent() { return { id: 7 }; } }, ...(firefox ? { sidebarAction: { async open() { did.push('sidebar'); } } } : { sidePanel: { async open(where) { did.push(plain(where)); } } }),
-    tabs: { async create({ url }) { did.push(url); }, async getCurrent() { return tab && { id: 1 }; } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
+    tabs: { async create({ url }) { did.push(url); }, async getCurrent() { return tab && { id: 1 }; }, ...(split && { createSplit() {} }) }, storage: { onChanged: { addListener(fn) { changed = fn; } },
     sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
   const ctx = vm.createContext({ chrome, document, location: { hash }, window: { close() { did.push('closed'); } }, URL, structuredClone, TextEncoder, console, clearTimeout() {},
@@ -614,7 +614,7 @@ async function settingsPage(stored, { firefox, tab, hash = '', answer = true } =
     undo() { return this.click(document.toast.children[1]); } };
 }
 const MY_SETTINGS = { quickMenu: true, themeMode: 'light', bgTabsEnabled: false,
-  enabledEngines: ['google', 'custom_1'], fgEngines: ['custom_1'], windowEngines: ['custom_1', 'google'], engineOrder: ['custom_1', 'google'],
+  enabledEngines: ['google', 'custom_1'], fgEngines: ['custom_1'], windowEngines: ['custom_1', 'google'], besideEngines: ['custom_1'], engineOrder: ['custom_1', 'google'],
   customEngines: [{ id: 'custom_1', name: 'Kagi', url: 'https://kagi.com/search?q=%s', color: '#fff' }], omniboxEngineId: 'custom_1',
   engineGroups: [{ id: 'grp_1', name: 'Work' }], engineGroupMap: { custom_1: 'grp_1', google: 'grp_1' },
   siteRules: [{ pattern: 'a.example', type: 'exact', action: 'fg' }, { pattern: 'b.example', type: 'exact', action: 'bg' }] };
@@ -629,6 +629,25 @@ for (const [where, options, did] of [
     assert.deepEqual(page.did, did);
   });
 }
+test('the button on an engine steps through the places its results can open', async () => {
+  const lists = ['fgEngines', 'windowEngines', 'besideEngines'];
+  for (const [split, steps] of [[true, ['FG', 'WIN', 'BESIDE', 'BG']], [false, ['FG', 'WIN', 'BG']]]) {
+    const page = await settingsPage({}, { split }), seen = [];
+    const badge = () => page.nodes.engineList.children[0].children.find(node => node.className?.startsWith('bg-badge'));
+    assert.equal(badge().textContent, 'BG');
+    for (const label of steps) {
+      await page.click(badge());
+      seen.push(badge().textContent);
+      assert.equal(lists.filter(list => page.saved()[list].includes('google')).length, label === 'BG' ? 0 : 1, label);
+    }
+    assert.deepEqual(seen, steps);
+    // A choice synced from a newer browser means nothing where the browser can't do it.
+    await page.savedElsewhere({ besideEngines: ['google'] });
+    assert.equal(badge().textContent, split ? 'BESIDE' : 'BG');
+    await page.click(badge());
+    assert.deepEqual(lists.map(list => page.saved()[list]), [split ? [] : ['google'], [], []]);
+  }
+});
 test('the engine list asks no website for icons', async () => {
   const page = await settingsPage({ customEngines: [PRYING_ENGINE] });
   const [google, custom] = page.nodes.engineList.children.map(row => row.children[0].children[0]);
@@ -785,6 +804,30 @@ test("a search the browser's default engine refuses leaves no blank tab and says
   await settle();
   assert.deepEqual(bg.calls.map(call => call.url || call.removed), ['about:blank', 2]);
   assert.match(bg.stored.session.problem, /couldn't open/);
+});
+test('a result set to open beside the page shares its place, and goes behind where that is impossible', async () => {
+  const search = async ({ page = readingTab, lines, tabs = { createSplit() {} } } = {}) => {
+    const did = [];
+    const bg = background({ cold: true, sync: { enabledEngines: ['google'], besideEngines: ['google'], searchLines: Boolean(lines) }, action: { setBadgeText({ text }) { did.push(`badge ${text}`); } }, tabs: {
+      async create({ url, active, index, splitWithTabId }) {
+        if (splitWithTabId && page.pinned) throw new Error('No');
+        did.push(`${new URL(url).searchParams.get('q')} ${splitWithTabId ? `beside ${splitWithTabId}` : `at ${index}`}${active ? ' in front' : ''}`);
+        return { id: 9, index };
+      },
+      async unsplit(id) { did.push(`unsplit ${id}`); }, ...tabs } });
+    if (lines) bg.run(`chrome.scripting = { async executeScript() { return [{ result: ${JSON.stringify(lines)} }]; } }`);
+    bg.events.contextClick({ menuItemId: 'search_google', selectionText: 'css' }, page);
+    await settle();
+    return did;
+  };
+  assert.deepEqual(await search(), ['css beside 1']);
+  assert.deepEqual(await search({ page: { ...readingTab, splitViewId: -1 } }), ['css beside 1']);
+  assert.deepEqual(await search({ page: { ...readingTab, splitViewId: 0 } }), ['unsplit 0', 'css beside 1']);
+  assert.deepEqual(await search({ tabs: {} }), ['css at 1', 'badge 1']);
+  const [line, ...rest] = await search({ lines: 'one\ntwo' });
+  assert.deepEqual([line, rest.length, rest[1]], ['one beside 1', 2, 'badge 1']);
+  assert.match(rest[0], /^two at /);
+  assert.deepEqual(await search({ page: { ...readingTab, pinned: true } }), ['css at 1', 'badge 1']);
 });
 test('spaces around the selected or copied text are not searched for', async () => {
   const bg = background();

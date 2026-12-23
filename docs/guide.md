@@ -6,13 +6,15 @@ Start with the [installation steps](../README.md#install-in-a-few-minutes). An o
 
 Open the toolbar popup and filter the list by name. If you'd like more room, **Open in a tab** at the bottom shows the same settings on a full page. Enabling an engine adds it to the right-click menu and optional Quick Menu. The BG button keeps results in a background tab. Click it to cycle through FG (foreground tab), WIN (new window), then BG again.
 
+Chrome 155 and newer have one more step, BESIDE. It shows the result next to your page in a split view. Search again from that page and the new result takes the place, while the earlier one becomes a normal tab. If the browser can't split the page, the result opens in a background tab.
+
 **Browser default**, at the end of the list, searches with the engine you've chosen in the browser's own settings. If you change it there, this one follows.
 
 Drag an engine row to change its order, or use its arrow buttons. Filtering turns both off until you clear the filter. For named submenus, open **Tab behavior, appearance and site rules**, add a group, then assign engines using the dropdown on each row. Groups affect the right-click menu, not Quick Menu's compact layout.
 
 Address-bar searches (`bs`, a space, then your words) and clipboard search use the first enabled engine. To use another one, choose it next to **Address bar** under **Tab behavior, appearance and site rules**.
 
-Quick Menu displays at most 12 enabled engines. It opens for text you select with the mouse, or with Shift and the arrow keys, including text inside an embedded frame such as a post or a comment box. Press Tab to step into it, the arrow keys to move between engines and Escape to close it. With Search All on, it gets a button for that too. Search All uses every enabled engine, opens results in batches of five and puts them in a tab group where the browser has them. Chrome keeps a closed group in its list of saved groups, and an extension can't remove it from there. If those pile up, turn off **Group Search All Results** under **Tab behavior, appearance and site rules**. Search All uses result tabs even for engines set to WIN.
+Quick Menu displays at most 12 enabled engines. It opens for text you select with the mouse, or with Shift and the arrow keys, including text inside an embedded frame such as a post or a comment box. Press Tab to step into it, the arrow keys to move between engines and Escape to close it. With Search All on, it gets a button for that too. Search All uses every enabled engine, opens results in batches of five and puts them in a tab group where the browser has them. Chrome keeps a closed group in its list of saved groups, and an extension can't remove it from there. If those pile up, turn off **Group Search All Results** under **Tab behavior, appearance and site rules**. Search All uses result tabs even for engines set to WIN or BESIDE.
 
 Got a list of names or part numbers? Turn on **Search Each Selected Line** in the same place. Select 2 to 10 lines, pick one engine, and each line gets its own search. If you select more, the first 10 open and the toolbar button tells you so. Search All still looks up the whole selection as one search.
 
