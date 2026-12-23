@@ -33,7 +33,11 @@ Rules match the destination hostname. `example.org` matches exactly. `*.example.
 
 The first matching rule wins. An explicit foreground or background rule takes priority over the global toggle and Shift. The default action falls back to the global toggle and current Shift state.
 
-The browser's own pages always stay in front when you open them. That includes a New Tab page from the + button or Ctrl+T, Settings, Extensions, History, Downloads, view-source and an extension's options page. In Firefox, about:preferences and about:addons count too. Other tabs that try to open in front, like a link that opens its own tab, still follow the background setting.
+Tabs you open yourself stay in front. That includes a New Tab page from the + button or Ctrl+T, an address or search you open with Alt+Enter, a bookmark opened in front, and a tab you duplicate or reopen with Ctrl+Shift+T.
+
+The browser's own pages stay in front as well: Settings, Extensions, History, Downloads, view-source and an extension's options page. In Firefox, about:preferences and about:addons count too.
+
+Links follow the background setting. That means a link on a page that opens its own tab, and a link another app sends to the browser. The one from another app moves behind your current tab once its page starts loading.
 
 ## Feature limits
 

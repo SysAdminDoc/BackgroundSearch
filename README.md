@@ -71,7 +71,9 @@ The separate Firefox package requires **Firefox 142 or newer**. Extract it, open
 
 With YouTube enabled, `bs !yt browser tabs` chooses YouTube. `bs !gh browser tabs` chooses GitHub when enabled. Engine-name prefixes also work. Hold Shift on a normal web page to invert the default foreground/background behavior. An explicit site rule still wins.
 
-Browser pages you open yourself always stay in front. That covers a New Tab page from the + button or Ctrl+T, plus Settings, Extensions, History, Downloads and extension options pages. The background-tab toggle is on initially. Context-menu search is on with Google selected. Quick Menu, Search All and middle-click capture start off.
+Tabs you open yourself stay in front. That covers a New Tab page from the + button or Ctrl+T, an address or search opened with Alt+Enter, a bookmark opened in front, and a tab you duplicate or reopen with Ctrl+Shift+T. Settings, Extensions, History, Downloads and extension options pages stay in front too.
+
+The background-tab toggle is on initially. Context-menu search is on with Google selected. Quick Menu, Search All and middle-click capture start off.
 
 ![BackgroundSearch side panel with local search history](assets/screenshots/sidepanel.png)
 
@@ -85,7 +87,7 @@ Settings use browser sync storage. If browser sync is enabled, its provider may 
 
 Engine icons request favicons from Google's favicon service, including the hostname of a custom engine. Don't add a private hostname if you don't want that hostname used in an icon request. Custom templates can also send the current page URL, title or hostname to your chosen provider.
 
-The extension requests tab access for tab placement and page templates, page access for selection and modifier handling, and clipboard-read access for the explicit **Search clipboard text** action. Clipboard access can be blocked by page or browser restrictions. It isn't read automatically. [Full privacy details](docs/privacy.md) and [feature limits](docs/guide.md#feature-limits) cover the rest.
+The extension requests tab access for tab placement and page templates, navigation events to tell a link's tab from one you opened yourself, page access for selection and modifier handling, and clipboard-read access for the explicit **Search clipboard text** action. Clipboard access can be blocked by page or browser restrictions. It isn't read automatically. [Full privacy details](docs/privacy.md) and [feature limits](docs/guide.md#feature-limits) cover the rest.
 
 ## Build and check locally
 

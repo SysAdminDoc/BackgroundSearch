@@ -70,7 +70,7 @@ try {
   const selectedUrl = () => inChrome('return w.gBrowser.selectedBrowser.currentURI.spec;');
   await inChrome("Services.prefs.setBoolPref('dom.security.https_first', false);");
   await driver.openExtensionPage('http://fixture.test/');
-  // The driver opens this tab in front, which the extension sends to the background; select it as a reader would.
+  // Start from this page, whichever tab the driver left in front.
   await delay(700);
   await inChrome("w.gBrowser.selectedTab = w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", ['http://fixture.test/']);
   assert.equal(await selectedUrl(), 'http://fixture.test/');
@@ -102,6 +102,28 @@ try {
   report.addonsUrl = await selectedUrl();
   assert.match(report.addonsUrl, /^about:addons/, 'The Add-ons tab was pushed into the background');
   report.checks.push('Settings and Add-ons opened from the menu keep focus in Firefox');
+  const reading = 'http://fixture.test/';
+  const openFrom = async (script, args) => {
+    await inChrome("w.gBrowser.selectedTab = w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);", [reading]);
+    await delay(300);
+    await inChrome(script, args);
+    await delay(1200);
+    return selectedUrl();
+  };
+  await inChrome("w.gBrowser.removeTab(w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]));", [reading + 'next']);
+  await delay(300);
+  assert.equal(await openFrom("w.document.getElementById('History:UndoCloseTab').doCommand();"), reading + 'next', 'The reopened tab was pushed into the background');
+  report.checks.push('A closed tab the user reopens keeps focus in Firefox');
+  // The address bar's own handler for Alt+Enter.
+  assert.equal(await openFrom("w.gURLBar.focus(); w.gURLBar.value = arguments[0]; w.gURLBar.setPageProxyState('invalid'); w.gURLBar.handleCommand(new w.KeyboardEvent('keydown', { key: 'Enter', altKey: true }));",
+    [reading + 'typed']), reading + 'typed', 'The address bar tab was pushed into the background');
+  report.checks.push('An address opened with Alt+Enter keeps focus in Firefox');
+  assert.equal(await openFrom("w.openTrustedLinkIn(arguments[0], 'tab', { inBackground: false });", [reading + 'bookmark']), reading + 'bookmark', 'The bookmark tab was pushed into the background');
+  report.checks.push('A bookmark opened in front keeps focus in Firefox');
+  assert.equal(await openFrom("w.browserDOMWindow.openURI(Services.io.newURI(arguments[0]), null, Ci.nsIBrowserDOMWindow.OPEN_NEWTAB, Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal());",
+    [reading + 'outside']), reading, 'A link from another app took focus from the reading page');
+  assert.ok(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', [reading + 'outside']), 'The link from another app did not open its tab');
+  report.checks.push('A link from another app stays behind the reading page in Firefox');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

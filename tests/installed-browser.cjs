@@ -156,6 +156,16 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
     assert.ok((await activeTabUrl()).startsWith(url), `${url} was pushed into the background`);
   }
   passed('Settings and Extensions pages the browser opens keep focus');
+  await page.bringToFront();
+  await waitFor(async () => await activeTabUrl() === origin + '/', 'The reading page did not come back to the front');
+  const copy = await worker.evaluate(async () => {
+    const [reading] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return (await chrome.tabs.duplicate(reading.id)).id;
+  });
+  await delay(700);
+  assert.equal(await worker.evaluate(async id => (await chrome.tabs.get(id)).active, copy), true, 'The duplicated tab was pushed into the background');
+  await worker.evaluate(id => chrome.tabs.remove(id), copy);
+  passed('A tab the user duplicates keeps focus');
   for (const extra of context.pages()) if (/^chrome:\/\/(newtab|new-tab-page|settings|extensions)\/|\/next$/.test(extra.url())) await extra.close();
   await browserSession.detach();
   await worker.evaluate(() => loadSettings());

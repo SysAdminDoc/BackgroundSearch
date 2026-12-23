@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 
-function background() {
+function background({ firefox = false } = {}) {
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
   const calls = [];
@@ -16,12 +16,14 @@ function background() {
   });
   const chrome = {
     runtime: { id: 'owned-test', getURL: name => `chrome-extension://owned-test/${name}`,
-      onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed') },
+      onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed'),
+      ...(firefox && { async getBrowserInfo() { return { name: 'Firefox' }; } }) },
     tabs: { onCreated: event('created'), onActivated: event('activated'), onRemoved: event('removed'),
       async query() { return [{ id: 1, index: 0, windowId: 1, url: 'https://example.org/docs', title: 'Example docs' }]; },
       async create(opts) { calls.push(opts); return { ...opts, id: calls.length + 1 }; },
       async update(id, opts) { calls.push({ id, ...opts }); },
     },
+    webNavigation: { onCreatedNavigationTarget: event('linkTarget'), onCommitted: event('committed') },
     windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
     action: {}, contextMenus: { onClicked: event('contextClick'), async removeAll() {}, create() {} },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
@@ -125,44 +127,121 @@ test('foreground results are activated after creation, without entering the back
   assert.equal(bg.calls[1].active, true);
   assert.equal(bg.calls[1].id, 2);
 });
-// `created` is what tabs.onCreated reports; `current` is what tabs.get returns once the tab is activated;
-// `settled` is what the active-tab query finds just before focus would be handed back.
-async function openFocusedTab(created, current = created, settled = current) {
-  const bg = background();
-  bg.run(`chrome.tabs.get = async () => (${JSON.stringify(current)}); chrome.tabs.query = async () => [${JSON.stringify(settled)}];`);
+// `created` is what tabs.onCreated reports; `settled` is what the active-tab query finds just before focus would be
+// handed back. `link` sends the event browsers fire when a page opens the tab, before or after the tab is reported.
+// `commits` are the tab's first page loads; the default is the kind that sends a tab back.
+async function openFocusedTab(created, settled = created, { link, commits = [{ transitionType: 'link' }], firefox, setup } = {}) {
+  const bg = background({ firefox });
+  bg.run(`chrome.tabs.get = async () => (${JSON.stringify(settled)}); chrome.tabs.query = async () => [${JSON.stringify(settled)}];`);
+  if (setup) bg.run(setup);
+  const target = { tabId: created.id, sourceTabId: 1, url: 'https://example.org/next' };
   bg.events.activated({ tabId: 1, windowId: 1 });
+  if (link === 'before') bg.events.linkTarget?.(target);
   bg.events.created({ windowId: 1, active: true, ...created });
   bg.events.activated({ tabId: created.id, windowId: 1 });
+  if (link === 'after') bg.events.linkTarget?.(target);
+  for (const commit of commits) bg.events.committed?.({ tabId: created.id, frameId: 0, url: settled.url || '', transitionQualifiers: [], ...commit });
   await new Promise(resolve => setTimeout(resolve, 150));
-  return bg.calls.filter(call => call.active === true);
+  bg.focusChanges = bg.calls.filter(call => call.active === true);
+  return bg;
 }
+const focusChanges = async (...args) => (await openFocusedTab(...args)).focusChanges;
+const BACK_TO_READING = [{ id: 1, active: true }];
 for (const tab of [{ id: 7, pendingUrl: 'chrome://newtab/', url: '' }, { id: 7, url: 'chrome://newtab/' },
   { id: 7, url: 'about:newtab' }, { id: 7, url: 'about:home' }, { id: 7, url: 'about:privatebrowsing' },
   { id: 7, pendingUrl: 'edge://newtab/' }]) {
   test(`a tab opened with the + button keeps focus: ${tab.pendingUrl || tab.url}`, async () => {
-    assert.deepEqual(await openFocusedTab(tab), []);
+    assert.deepEqual(await focusChanges(tab), []);
   });
 }
 test('a + button tab keeps focus when its URL appears only after creation', async () => {
-  assert.deepEqual(await openFocusedTab({ id: 7, url: '' }, { id: 7, url: '', pendingUrl: 'chrome://newtab/' }), []);
+  assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: '', pendingUrl: 'chrome://newtab/' }), []);
 });
 for (const tab of [{ id: 7, pendingUrl: 'chrome://settings/', url: '' }, { id: 7, url: 'brave://settings/' },
   { id: 7, pendingUrl: 'chrome://extensions/' }, { id: 7, url: 'brave://extensions/?id=abc' }, { id: 7, url: 'edge://history/' },
   { id: 7, url: 'chrome://downloads/' }, { id: 7, url: 'about:preferences' }, { id: 7, url: 'about:addons' },
   { id: 7, url: 'view-source:https://example.org/' }, { id: 7, url: 'chrome-extension://abcdef/options.html' }]) {
   test(`a browser page opened from the menu keeps focus: ${tab.pendingUrl || tab.url}`, async () => {
-    assert.deepEqual(await openFocusedTab(tab), []);
+    assert.deepEqual(await focusChanges(tab), []);
   });
 }
 test('a Settings tab keeps focus when its URL arrives only after it is activated', async () => {
-  assert.deepEqual(await openFocusedTab({ id: 7, url: '' }, { id: 7, url: '' }, { id: 7, url: 'about:blank', pendingUrl: 'brave://settings/' }), []);
+  assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: 'about:blank', pendingUrl: 'brave://settings/' }), []);
 });
-test('a link opened in a focused new tab still returns focus to the reading tab', async () => {
-  assert.deepEqual(await openFocusedTab({ id: 7, pendingUrl: 'https://example.org/next', openerTabId: 1 }), [{ id: 1, active: true }]);
+test('a link opened in a focused new tab returns focus before its page loads', async () => {
+  assert.deepEqual(await focusChanges({ id: 7, pendingUrl: 'https://example.org/next', openerTabId: 1 }, undefined, { link: 'after', commits: [] }), BACK_TO_READING);
 });
 test('a Firefox link tab that is reported inactive, then selected, still returns focus', async () => {
-  assert.deepEqual(await openFocusedTab({ id: 7, url: 'about:blank', active: false, openerTabId: 1 },
-    { id: 7, url: 'http://example.org/next', active: true }), [{ id: 1, active: true }]);
+  assert.deepEqual(await focusChanges({ id: 7, url: 'about:blank', active: false, openerTabId: 1 },
+    { id: 7, url: 'http://example.org/next', active: true }, { link: 'after', firefox: true }), BACK_TO_READING);
+});
+test('a Firefox link tab returns focus when its link event comes before the tab is reported', async () => {
+  assert.deepEqual(await focusChanges({ id: 7, url: 'about:blank', openerTabId: 1 },
+    { id: 7, url: 'http://example.org/next' }, { link: 'before', firefox: true }), BACK_TO_READING);
+});
+// The first load each browser reported for these tabs, recorded from Chromium 151 and Firefox 162.
+const PAGE = 'https://example.org/page';
+for (const [how, created, transitionType] of [
+  ['reopened with Ctrl+Shift+T', { id: 7, url: PAGE, title: 'Page' }, 'reload'],
+  ['duplicated', { id: 7, url: PAGE, openerTabId: 1 }, 'reload'],
+  ['opened from the address bar with Alt+Enter', { id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 }, 'typed'],
+  ['opened as an address bar search with Alt+Enter', { id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 }, 'generated'],
+  ['opened in front from a bookmark', { id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 }, 'auto_bookmark'],
+]) {
+  test(`a tab ${how} keeps focus`, async () => {
+    const bg = await openFocusedTab(created, { id: 7, url: PAGE }, { commits: [{ transitionType }] });
+    assert.deepEqual(bg.focusChanges, []);
+    assert.equal(bg.run('lastActiveTabs.get(1)'), 7, 'links in the kept tab have to come back to it');
+  });
+}
+for (const how of ['reopened', 'opened from the address bar']) {
+  test(`a Firefox tab ${how} keeps focus although Firefox calls its load a link`, async () => {
+    assert.deepEqual(await focusChanges({ id: 7, url: 'about:blank' }, { id: 7, url: PAGE }, { firefox: true }), []);
+  });
+}
+test('a link from another app still goes behind the reading tab once it starts loading', async () => {
+  assert.deepEqual(await focusChanges({ id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 }, { id: 7, url: PAGE }, { commits: [{ transitionType: 'start_page' }] }), BACK_TO_READING);
+  assert.deepEqual(await focusChanges({ id: 7, url: 'about:blank' }, { id: 7, url: PAGE },
+    { firefox: true, commits: [{ transitionType: 'link', url: 'about:blank' }, { transitionType: 'link' }] }), BACK_TO_READING);
+});
+test('a tab nobody has explained yet keeps focus, and a frame inside it explains nothing', async () => {
+  assert.deepEqual(await focusChanges({ id: 7, url: '', pendingUrl: PAGE }, undefined, { commits: [] }), []);
+  assert.deepEqual(await focusChanges({ id: 7, url: '', pendingUrl: PAGE }, undefined, { commits: [{ transitionType: 'auto_subframe', frameId: 4 }] }), []);
+});
+test('a slow tab the user comes back to keeps focus when its page finally loads', async () => {
+  const bg = background();
+  bg.run(`chrome.tabs.query = async () => [{ id: 7, url: '${PAGE}' }];`);
+  bg.events.activated({ tabId: 1, windowId: 1 });
+  bg.events.created({ id: 7, windowId: 1, active: true, url: '', pendingUrl: PAGE });
+  for (const tabId of [7, 1, 7]) bg.events.activated({ tabId, windowId: 1 });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  bg.events.committed({ tabId: 7, frameId: 0, url: PAGE, transitionType: 'start_page' });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(bg.calls, []);
+});
+test('links in a new window go behind the page that window opened with', async () => {
+  const bg = background();
+  const open = async id => {
+    bg.run(`chrome.tabs.query = async () => [{ id: ${id}, url: '${PAGE}' }];`);
+    bg.events.created({ id, windowId: 5, active: true, url: '', pendingUrl: PAGE });
+    bg.events.linkTarget({ tabId: id, sourceTabId: 1 });
+    bg.events.activated({ tabId: id, windowId: 5 });
+    await new Promise(resolve => setTimeout(resolve, 100));
+  };
+  await open(20);
+  assert.deepEqual(bg.calls, []);
+  await open(21);
+  assert.deepEqual(bg.calls, [{ id: 20, active: true }]);
+});
+test('a tab opened with Shift held follows the reversed setting even after Shift is released', async () => {
+  const release = `chrome.tabs.query = async () => { shiftHeld = false; return [{ id: 7, url: '${PAGE}' }]; };`;
+  const tab = { id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 };
+  assert.deepEqual(await focusChanges(tab, { id: 7, url: PAGE }, { link: 'after', setup: `shiftHeld = true; ${release}` }), []);
+  assert.deepEqual(await focusChanges(tab, { id: 7, url: PAGE }, { link: 'after', setup: `settings.bgTabsEnabled = false; shiftHeld = true; ${release}` }), BACK_TO_READING);
+});
+test('a site rule still decides when the address arrives after the tab', async () => {
+  const setup = "settings.siteRules = [{ pattern: 'example.org', type: 'exact', action: 'fg' }]; compileRules();";
+  assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: PAGE }, { link: 'after', setup }), []);
 });
 test('an explicit foreground result keeps focus when the browser reports it as a new tab', async () => {
   const bg = background();

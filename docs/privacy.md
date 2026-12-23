@@ -29,7 +29,7 @@ Content scripts observe text selection, Shift state and optional middle-click li
 
 ## Permissions
 
-**tabs** and **activeTab** support tab management and page-aware search. **contextMenus** adds right-click actions. **storage** saves your settings and the local data described above. **clipboardRead** and **scripting** support the explicit clipboard action. Chrome also uses **tabGroups** and **sidePanel**. Firefox omits those Chrome-only permissions.
+**tabs** and **activeTab** support tab management and page-aware search. **webNavigation** tells the extension how a new tab was opened, so a link's tab can go to the background while a tab you opened yourself stays in front. Nothing from it is saved or sent. Chrome shows no extra prompt for it. Firefox lists it as "Access browser activity during navigation". **contextMenus** adds right-click actions. **storage** saves your settings and the local data described above. **clipboardRead** and **scripting** support the explicit clipboard action. Chrome also uses **tabGroups** and **sidePanel**. Firefox omits those Chrome-only permissions.
 
 ## Clear or remove data
 

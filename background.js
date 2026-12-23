@@ -49,7 +49,10 @@ const DEFAULTS = {
 
 let settings = { ...DEFAULTS };
 const lastActiveTabs = new Map();
-let recentlyCreatedTabs = new Set();
+// New tabs that may have to go behind the previous one, until it's known who opened them.
+const newTabs = new Map();
+// Tabs a page opened. Firefox can report this before the tab itself.
+const linkTabs = new Set();
 // Tabs this extension is bringing to the front on purpose (foreground engines).
 const selfActivatedTabs = new Set();
 let shiftHeld = false;
@@ -112,12 +115,12 @@ function matchSiteRule(url) {
 
 // â”€â”€ Background Tab Logic â”€â”€
 
-function shouldForceBackground(url) {
+function shouldForceBackground(url, shift = shiftHeld) {
   const ruleAction = matchSiteRule(url);
   if (ruleAction === "fg") return false;  // always foreground for this site
   if (ruleAction === "bg") return true;   // always background for this site
   // "default" or no match: use global toggle + shift modifier
-  return settings.bgTabsEnabled !== shiftHeld;
+  return settings.bgTabsEnabled !== shift;
 }
 
 // The browser's own pages (New Tab, Settings, Extensions, History, Downloads, view-source, about:preferences)
@@ -129,50 +132,73 @@ function isBrowserPage(url) {
   return typeof url === "string" && BROWSER_PAGE.test(url);
 }
 
-function shouldPushTabBack(url) {
-  return !isBrowserPage(url) && shouldForceBackground(url);
+function shouldPushTabBack(url, shift) {
+  return !isBrowserPage(url) && shouldForceBackground(url, shift);
 }
 
-api.tabs.onActivated.addListener((activeInfo) => {
-  if (selfActivatedTabs.delete(activeInfo.tabId)) recentlyCreatedTabs.delete(activeInfo.tabId);
-  if (recentlyCreatedTabs.has(activeInfo.tabId)) {
-    recentlyCreatedTabs.delete(activeInfo.tabId);
-    const previous = lastActiveTabs.get(activeInfo.windowId);
-    const switchBack = () => {
-      if (previous !== undefined) {
-        setTimeout(async () => {
-          try {
-            const [active] = await api.tabs.query({ active: true, windowId: activeInfo.windowId });
-            // A browser page can still be loading when it's activated; by now its URL has usually arrived.
-            if (active?.id === activeInfo.tabId && !isBrowserPage(active.pendingUrl || active.url)) {
-              await api.tabs.update(previous, { active: true });
-            }
-          } catch (error) { console.error('Could not restore the previous tab', error); }
-        }, 50);
-      }
-    };
-    api.tabs.get(activeInfo.tabId).then((tab) => {
-      if (shouldPushTabBack(tab?.pendingUrl || tab?.url)) switchBack();
-    }).catch(() => {
-      if (shouldForceBackground(null)) switchBack();
-    });
+// How Chromium says a tab's first page was reached when the user opened the tab: the address bar, a bookmark,
+// or a tab that was reopened or duplicated. Links from other apps arrive as "start_page".
+const USER_LOADS = new Set(["typed", "generated", "keyword", "keyword_generated", "auto_bookmark", "reload"]);
+
+function isUserLoad({ url, transitionType }) {
+  // Firefox calls every one of these a "link". It starts tabs for links and other apps on about:blank, while
+  // tabs from the address bar, bookmarks and history go straight to their page.
+  if (api.runtime.getBrowserInfo) return url !== "about:blank";
+  return USER_LOADS.has(transitionType);
+}
+
+function trackNewTab(tabId) {
+  const opened = { activated: false };
+  opened.byUser = new Promise((resolve) => { opened.settle = resolve; });
+  if (linkTabs.has(tabId)) opened.settle(false);
+  newTabs.set(tabId, opened);
+  // A tab that isn't selected by then was opened in the background and is left alone.
+  setTimeout(() => { if (!opened.activated) newTabs.delete(tabId); }, 500);
+}
+
+api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId }) => {
+  linkTabs.add(tabId);
+  setTimeout(() => linkTabs.delete(tabId), 500);
+  newTabs.get(tabId)?.settle(false);
+});
+
+api.webNavigation.onCommitted.addListener((details) => {
+  if (details.frameId === 0) newTabs.get(details.tabId)?.settle(isUserLoad(details));
+});
+
+api.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  if (selfActivatedTabs.delete(tabId)) newTabs.delete(tabId);
+  const opened = newTabs.get(tabId);
+  if (opened && !opened.activated) {
+    opened.activated = true;
+    settleNewTab(tabId, windowId, opened, lastActiveTabs.get(windowId), shiftHeld)
+      .catch((error) => console.error('Could not restore the previous tab', error));
   } else {
-    lastActiveTabs.set(activeInfo.windowId, activeInfo.tabId);
+    // Selecting a new tab a second time is the user's own choice.
+    opened?.settle(true);
+    lastActiveTabs.set(windowId, tabId);
   }
 });
 
-// Firefox reports a link's new tab as inactive here and selects it a moment later, so tag it either
-// way. A tab that isn't selected within the window was opened in the background and is left alone.
+// Decide whether a new tab that came to the front stays there.
+async function settleNewTab(tabId, windowId, opened, previous, shift) {
+  const [byUser] = await Promise.all([opened.byUser, new Promise((resolve) => setTimeout(resolve, 50))]);
+  newTabs.delete(tabId);
+  const [active] = await api.tabs.query({ active: true, windowId });
+  if (active?.id !== tabId) return;
+  // The address is often missing when the tab is created; by now it has usually arrived.
+  const stays = byUser || previous === undefined || !shouldPushTabBack(active.pendingUrl || active.url, shift);
+  if (stays) lastActiveTabs.set(windowId, tabId);
+  else await api.tabs.update(previous, { active: true });
+}
+
+// Firefox reports a link's new tab as inactive here and selects it a moment later, so track it either way.
 api.tabs.onCreated.addListener((tab) => {
-  const url = tab.pendingUrl || tab.url;
-  if (shouldPushTabBack(url)) {
-    recentlyCreatedTabs.add(tab.id);
-    setTimeout(() => recentlyCreatedTabs.delete(tab.id), 500);
-  }
+  if (shouldPushTabBack(tab.pendingUrl || tab.url)) trackNewTab(tab.id);
 });
 
 api.tabs.onRemoved.addListener((tabId) => {
-  recentlyCreatedTabs.delete(tabId);
+  newTabs.delete(tabId);
   for (const [windowId, activeId] of lastActiveTabs) {
     if (tabId === activeId) lastActiveTabs.delete(windowId);
   }
