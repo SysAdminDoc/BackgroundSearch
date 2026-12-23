@@ -8,7 +8,8 @@ import { WebDriverClient, findFirefoxBinary, stopProcess } from '../tools/firefo
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'test-results', `firefox-${Date.now()}`);
 fs.mkdirSync(output, { recursive: true });
-const report = { version: '2.7.1', isolatedHeadless: true, checks: [], blocked: [] };
+const { version } = JSON.parse(fs.readFileSync(path.join(root, 'manifest.firefox.json'), 'utf8'));
+const report = { version, isolatedHeadless: true, checks: [], blocked: [] };
 const proxy = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html'}); res.end('<!doctype html><title>Local Firefox fixture</title><p id="selection">CSS grid layout</p><a id="link" target="_blank" href="/next">Read the next page</a>'); });
 proxy.on('connect', (req, socket) => { report.blocked.push(req.url); socket.on('error', error => { if (error.code !== 'ECONNRESET') report.proxyError = error.message; }); socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
 let driver;
@@ -23,7 +24,7 @@ try {
   assert.ok(binary, 'Firefox is required');
   driver = await WebDriverClient.start(binary, output, proxy.address().port);
   report.browser = driver.browserVersion;
-  report.extensionId = await driver.installAddon(path.join(root, 'dist', 'BackgroundSearch-v2.7.1-firefox'));
+  report.extensionId = await driver.installAddon(path.join(root, 'dist', `BackgroundSearch-v${version}-firefox`));
   assert.equal(report.extensionId, 'backgroundsearch@sysadmindoc.com');
   report.checks.push('Firefox installs the actual temporary package under its existing Gecko identity');
   await driver.setContext('chrome');
@@ -33,7 +34,7 @@ try {
   await driver.request('POST', '/window/rect', { width: 440, height: 730 });
   await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 29, 'Engine list did not load');
   const manifest = await driver.evaluate(null, () => browser.runtime.getManifest());
-  assert.equal(manifest.version, '2.7.1');
+  assert.equal(manifest.version, version);
   assert.equal(manifest.permissions.includes('sidePanel'), false);
   assert.equal(manifest.permissions.includes('tabGroups'), false);
   await driver.evaluate(null, () => {
