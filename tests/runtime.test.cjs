@@ -6,8 +6,9 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 
 // `cold` starts the script the way the browser wakes it for an event: engines and settings still have to be read.
-// `faster` divides the script's own waits, for the ones that are too long to sit through.
-function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs = {}, action = {} } = {}) {
+// `faster` divides the script's own waits, for the ones that are too long to sit through. `load` is how long the engine
+// file takes to read.
+function background({ firefox = false, cold = false, faster = 1, load = 20, sync = {}, tabs = {}, action = {} } = {}) {
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
   const calls = [], menus = [];
@@ -36,7 +37,7 @@ function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs
   };
   const ctx = vm.createContext({ chrome, URL, URLSearchParams, console, clearTimeout,
     setTimeout: (fn, ms, ...args) => setTimeout(fn, ms / faster, ...args),
-    fetch: async () => { if (!cold) return new Promise(() => {}); await new Promise(resolve => setTimeout(resolve, 20)); return { json: async () => JSON.parse(engines) }; },
+    fetch: async () => { if (!cold) return new Promise(() => {}); await new Promise(resolve => setTimeout(resolve, load)); return { json: async () => JSON.parse(engines) }; },
     structuredClone });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
   if (!cold) vm.runInContext(`ENGINES = ${engines}; settings.enabledEngines = ['google', 'youtube', 'github'];`, ctx);
@@ -195,7 +196,7 @@ async function searchAll(sync) {
   } });
   bg.run('chrome.tabGroups = { async update() {} }');
   bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css grid' }, readingTab);
-  await new Promise(resolve => setTimeout(resolve, 400));
+  for (let i = 0; i < 100 && !grouped.length; i++) await new Promise(resolve => setTimeout(resolve, 50));
   return { hosts: strip.map(tab => tab.url ? new URL(tab.url).hostname : tab.id), grouped };
 }
 test('Search All opens its results in the order of the engine list', async () => {
@@ -624,14 +625,17 @@ test('a link from another app that wakes the Firefox background script goes behi
   }
 });
 // One window that keeps track of its own tabs, with tab 1 in front, for tabs that open on top of each other.
+// Its calls take a moment, as they do in a browser, so two decisions can get in each other's way.
 function openWindow({ reading = readingTab.url, ...options } = {}) {
   const tabs = new Map([[1, { ...readingTab, url: reading }]]);
   const view = { front: 1 };
+  const lag = () => new Promise(resolve => setImmediate(resolve));
   const bg = background({ ...options, tabs: {
-    async query() { return [{ ...tabs.get(view.front) }]; },
-    async get(id) { if (!tabs.has(id)) throw new Error(`No tab with id: ${id}`); return { ...tabs.get(id) }; },
-    async update(id) { view.select(id); },
+    async query() { await lag(); const tab = { ...tabs.get(view.front) }; await lag(); if (view.leaveNext) { view.select(view.leaveNext); view.leaveNext = 0; } return [tab]; },
+    async get(id) { await lag(); if (!tabs.has(id)) throw new Error(`No tab with id: ${id}`); return { ...tabs.get(id) }; },
+    async update(id) { await lag(); if (view.broken) throw new Error('Tabs cannot be edited right now'); view.select(id); },
   } });
+  view.add = (id, url, windowId = 1) => tabs.set(id, { ...tabs.get(id), id, windowId, url });
   view.select = id => {
     const previousTabId = view.front;
     view.front = id;
@@ -649,6 +653,12 @@ function openWindow({ reading = readingTab.url, ...options } = {}) {
     Object.assign(tabs.get(id), { url, pendingUrl: undefined });
     bg.events.committed({ tabId: id, frameId: 0, url, transitionType: options.firefox ? 'link' : transitionType });
   };
+  // Waits the usual moment, then longer if the computer is busy and the right tab isn't in front yet.
+  view.endsOn = async (id, why) => {
+    await settle();
+    for (let i = 0; i < 60 && view.front !== id; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(view.front, id, why);
+  };
   if (!options.cold) view.select(1);
   return Object.assign(view, { bg });
 }
@@ -659,8 +669,7 @@ for (const firefox of [false, true]) for (const cold of [false, true]) {
     const view = openWindow({ firefox, cold });
     view.link(7, PAGE, 1);
     view.link(8, OTHER, 1);
-    await settle();
-    assert.equal(view.front, 1);
+    await view.endsOn(1);
   });
   test(`two links from another app both go behind the reading tab (${where})`, async () => {
     for (const slow of [false, true]) {
@@ -672,25 +681,91 @@ for (const firefox of [false, true]) for (const cold of [false, true]) {
       view.open(8, OTHER, firefox ? undefined : 7);
       view.load(8, OTHER, 'start_page');
       if (slow && firefox) view.load(7, PAGE);
-      await settle();
-      assert.equal(view.front, 1, slow ? 'the first one was slow' : 'both were quick');
+      await view.endsOn(1, slow ? 'the first one was slow' : 'both were quick');
     }
   });
   test(`a tab a site rule keeps in front stays there when another opens over it (${where})`, async () => {
     const view = openWindow({ firefox, cold, sync: RULE('fg') });
     view.link(7, PAGE, 1);
     view.link(8, OTHER, 1);
-    await settle();
-    assert.equal(view.front, 7);
+    await view.endsOn(7);
   });
 }
+for (const firefox of [false, true]) {
+  const where = firefox ? 'Firefox' : 'Chromium';
+  test(`a tab the user has left can't take focus back when it finally loads (${where})`, async () => {
+    // Kept because the user opened it, because of a site rule, or because it never loaded: none of it matters any more.
+    for (const sync of [{}, RULE('fg')]) {
+      const view = openWindow({ firefox, sync });
+      view.open(7, PAGE);
+      await settle();
+      view.select(1);
+      view.link(8, OTHER, 1);
+      view.load(7, PAGE, 'typed');
+      await view.endsOn(1);
+    }
+  });
+  test(`a link still goes behind when the engine list is slow to load (${where})`, async () => {
+    for (const load of [48, 60, 120]) {
+      const view = openWindow({ firefox, cold: true, load });
+      view.link(7, PAGE, 1);
+      view.load(7, PAGE);
+      await settle();
+      await view.endsOn(1, `${load} ms`);
+    }
+  });
+  test(`a new tab dragged to another window doesn't hold on to the one that opened over it (${where})`, async () => {
+    const view = openWindow({ firefox });
+    view.open(7, PAGE, firefox ? undefined : 1);
+    view.open(8, OTHER, firefox ? undefined : 7);
+    view.add(7, PAGE, 2);
+    view.load(7, PAGE, 'typed');
+    await settle();
+    view.load(8, OTHER, 'start_page');
+    await view.endsOn(1);
+  });
+}
+test('switching tabs in another window leaves an undecided tab alone', async () => {
+  const view = openWindow();
+  view.open(7, PAGE, 1);
+  view.bg.events.activated({ tabId: 30, windowId: 2 });
+  view.load(7, PAGE, 'start_page');
+  await view.endsOn(1);
+});
+test('leaving a new tab while it is being decided still counts', async () => {
+  const view = openWindow();
+  view.open(7, PAGE);
+  view.leaveNext = 1; // The user goes back to the page just after the script asked which tab is in front.
+  view.load(7, PAGE, 'typed');
+  await settle();
+  view.link(8, OTHER, 1);
+  await view.endsOn(1);
+});
+test('in Firefox a link opened by a page in the background goes back to the tab that was in front', async () => {
+  const view = openWindow({ firefox: true, cold: true });
+  view.add(5, 'https://example.net/');
+  view.front = 5;
+  view.link(7, PAGE, 1);
+  await view.endsOn(5);
+});
+test('one tab that cannot be placed does not stop the next', async () => {
+  const view = openWindow();
+  view.bg.ctx.console = { error() {} };
+  view.broken = true;
+  view.link(7, PAGE, 1);
+  await view.endsOn(7);
+  assert.equal(view.bg.run('newTabs.size'), 0, 'a tab is forgotten once it is decided, even if that failed');
+  view.broken = false;
+  view.select(1);
+  view.link(8, OTHER, 1);
+  await view.endsOn(1);
+});
 test('a new tab the script sees in front before hearing about it still goes behind', async () => {
   const view = openWindow();
   view.front = 7;
   view.bg.run('lastActiveTabs.clear(); lastActiveTabs.set(1, 7);');
   view.link(7, PAGE, 1);
-  await settle();
-  assert.equal(view.front, 1);
+  await view.endsOn(1);
 });
 test('moving to another tab while a new one is undecided leaves later links going back to that tab', async () => {
   const view = openWindow({ sync: RULE('fg') });
@@ -698,18 +773,15 @@ test('moving to another tab while a new one is undecided leaves later links goin
   view.select(1);
   view.link(7, PAGE, 1);
   view.select(5);
-  await settle();
-  assert.equal(view.front, 5);
+  await view.endsOn(5);
   view.link(8, OTHER, 5);
-  await settle();
-  assert.equal(view.front, 5);
+  await view.endsOn(5);
 });
 test('with site rules, a tab whose address never arrives still goes behind', async () => {
   const view = openWindow({ sync: RULE('fg'), faster: 10 });
   view.open(7, '', 1);
   view.bg.events.linkTarget({ tabId: 7, sourceTabId: 1, url: 'about:blank' });
-  await settle();
-  assert.equal(view.front, 1);
+  await view.endsOn(1);
 });
 test('a tab a page opens while the user looks at History still goes behind', async () => {
   const view = openWindow({ reading: 'chrome://history/' });
@@ -718,8 +790,7 @@ test('a tab a page opens while the user looks at History still goes behind', asy
   await settle();
   view.select(1);
   view.link(7, OTHER, 5);
-  await settle();
-  assert.equal(view.front, 1);
+  await view.endsOn(1);
 });
 test('a Firefox tab opened behind the page keeps focus when it is selected later', async () => {
   const bg = background({ firefox: true, faster: 10 });

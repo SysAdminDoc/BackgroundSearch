@@ -242,6 +242,7 @@ api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
   const opened = newTabs.get(tabId);
   if (opened && !opened.activated) {
     opened.activated = true;
+    opened.windowId = windowId;
     // Startup can note this tab as the one in front before its own events arrive.
     if (lastActiveTabs.get(windowId) === tabId) lastActiveTabs.delete(windowId);
     // A script that just woke up doesn't know which tab was in front. Firefox says so here, and in Chromium a
@@ -250,8 +251,11 @@ api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
     const below = newTabs.get(from);
     opened.under = below?.activated ? below.under : from;
     settleNewTab(tabId, windowId, opened, shiftHeld)
-      .catch((error) => console.error('Could not restore the previous tab', error));
+      .catch((error) => console.error('Could not restore the previous tab', error))
+      .finally(() => { if (newTabs.get(tabId) === opened) newTabs.delete(tabId); });
   } else {
+    // The user, or this script, has left the tabs that were still being decided. They no longer compete for the front.
+    for (const [id, other] of newTabs) if (id !== tabId && other.windowId === windowId) newTabs.delete(id);
     // Selecting a new tab a second time is the user's own choice.
     if (opened) { opened.kept = true; opened.settle(true); }
     lastActiveTabs.set(windowId, tabId);
@@ -273,17 +277,17 @@ async function settleNewTab(tabId, windowId, opened, shift) {
 }
 
 async function placeNewTab(tabId, windowId, opened, shift, byUser, address) {
-  newTabs.delete(tabId);
   const [active] = await api.tabs.query({ active: true, windowId });
   const covered = active?.id !== tabId;
   if (covered && !newTabs.has(active?.id)) return;
   const tab = covered ? await getTab(tabId) : active;
-  if (!tab) return;
+  if (!tab || (covered && tab.windowId !== windowId)) return;
   const previous = lastActiveTabs.get(windowId) ?? ((await getTab(opened.under))?.windowId === windowId ? opened.under : undefined);
   const shown = tab.pendingUrl || tab.url;
   const url = shown && shown !== "about:blank" ? shown : address || shown;
   const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift)
     || (!opened.fromOutside && await isPickedFromList(opened.opener ?? previous));
+  if (newTabs.get(tabId) !== opened) return; // The user closed or left it in the meantime.
   if (stays) lastActiveTabs.set(windowId, tabId);
   else if (covered) lastActiveTabs.set(windowId, previous);
   else await api.tabs.update(previous, { active: true });
