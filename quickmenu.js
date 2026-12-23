@@ -9,18 +9,22 @@
   let enabledIds = [];
   let menuEl = null;
   let shadow = null;
+  let loads = 0;
 
   async function loadConfig() {
+    const load = ++loads;
     const data = await readSynced(api.storage.sync, {
       quickMenu: false,
       enabledEngines: ["google"],
       customEngines: [],
       engineOrder: [],
     });
+    if (load !== loads) return; // The settings changed again in the meantime.
     enabled = false;
     // Asking for the engines starts the background script, so pages only do it when the menu is on.
     if (!data.quickMenu) return;
     const builtIn = await api.runtime.sendMessage({ type: 'getEngines' });
+    if (load !== loads) return;
     if (!Array.isArray(builtIn)) throw new Error('Could not load search engines.');
     enabledIds = data.enabledEngines;
     const custom = data.customEngines || [];

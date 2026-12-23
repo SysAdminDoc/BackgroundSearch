@@ -121,7 +121,7 @@ test('background tab messages reject non-web URLs', async () => {
   assert.equal(bg.calls.length, 0);
 });
 // Just enough of a page for the Quick Menu: it keeps the elements it's given and hands back their listeners.
-async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 'github'] }, reply = { ok: true } } = {}) {
+async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 'github'] }, reply = { ok: true }, wait = 0 } = {}) {
   const page = {}, messages = [];
   const element = tagName => ({ tagName, children: [], style: {}, on: {}, offsetWidth: 100, offsetHeight: 40,
     classList: { add() {}, remove() {} }, setAttribute() {}, remove() {},
@@ -132,7 +132,7 @@ async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 
   const window = { innerWidth: 1000, innerHeight: 800, getSelection: () => 'css grid' };
   let changed;
   const chrome = { storage: { sync: { async get(defaults) { return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
-    runtime: { async sendMessage(msg) { messages.push(msg); return msg.type === 'getEngines' ? JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8')) : reply; } } };
+    runtime: { async sendMessage(msg) { messages.push(msg); await new Promise(resolve => setTimeout(resolve, wait)); return msg.type === 'getEngines' ? JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8')) : reply; } } };
   runScripts(vm.createContext({ chrome, document, window, URL, setTimeout, structuredClone, console: { error() {} } }), 'store.js', 'quickmenu.js');
   const pause = () => new Promise(resolve => setTimeout(resolve, 30));
   await pause();
@@ -151,6 +151,14 @@ test('the Quick Menu asks the background script for nothing while it is off, and
   await page.set({ quickMenu: true });
   await page.select();
   assert.equal(page.buttons().length, 1);
+});
+test('turning the Quick Menu off while it is still loading keeps it off', async () => {
+  const page = await quickMenu({ sync: { quickMenu: false, enabledEngines: ['google'] }, wait: 60 });
+  await page.set({ quickMenu: true });
+  await page.set({ quickMenu: false });
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await page.select();
+  assert.equal(page.buttons().length, 0);
 });
 test('the Quick Menu ignores clicks a web page fakes', async () => {
   const page = await quickMenu();
