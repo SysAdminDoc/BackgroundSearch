@@ -204,6 +204,21 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await waitFor(async () => (await panel.locator('.history-item').count()) === 0, 'History was not cleared');
   await screenshot(panel, 'sidepanel-empty');
   passed('Narrow side panel opens searches, records history and clears it');
+  // The browser's own history page lists the reading page. Ctrl+Shift+click opens an entry in front.
+  const history = await context.newPage();
+  await history.goto('chrome://history/');
+  const entry = history.locator('#link', { hasText: 'A quieter way to browse' }).first();
+  await entry.waitFor();
+  const known = await worker.evaluate(async () => (await chrome.tabs.query({})).map(tab => tab.id));
+  await entry.click({ modifiers: ['Control', 'Shift'] });
+  const added = () => worker.evaluate(async ids => (await chrome.tabs.query({})).find(tab => !ids.includes(tab.id) && tab.status === 'complete'), known);
+  await waitFor(added, 'The history entry did not open');
+  await delay(700);
+  assert.equal((await added()).active, true, 'A tab opened from the history page was pushed into the background');
+  await worker.evaluate(id => chrome.tabs.remove(id), (await added()).id);
+  await history.close();
+  passed('A tab opened in front from the history page keeps focus');
+
   // Stop the worker the way the browser does after 30 idle seconds. The settings page stands in for it to read tabs.
   const stopper = await context.browser().newBrowserCDPSession();
   const workerTarget = async () => (await stopper.send('Target.getTargets')).targetInfos.find(target => target.type === 'service_worker' && target.url === `${extensionOrigin}/background.js`);

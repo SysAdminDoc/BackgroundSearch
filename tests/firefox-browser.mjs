@@ -85,14 +85,26 @@ try {
   // Stop the background page the way Firefox does when it has been idle.
   await inChrome("w.gBrowser.removeTab(w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]));", ['http://fixture.test/next']);
   await delay(500);
-  await inChrome('WebExtensionPolicy.getByID(arguments[0]).extension.terminateBackground();', [report.extensionId]);
-  for (let i = 0; i < 50 && (await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId])) !== 'stopped'; i++) await delay(100);
-  assert.equal(await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId]), 'stopped');
+  const stopBackground = async () => {
+    await inChrome('WebExtensionPolicy.getByID(arguments[0]).extension.terminateBackground();', [report.extensionId]);
+    for (let i = 0; i < 50 && (await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId])) !== 'stopped'; i++) await delay(100);
+    assert.equal(await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId]), 'stopped');
+  };
+  const waitForTab = async url => { for (let i = 0; i < 50 && !(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', [url])); i++) await delay(100); };
+  // The call Firefox makes when the system hands it a link from another app.
+  const OUTSIDE_LINK = "w.browserDOMWindow.openURI(Services.io.newURI(arguments[0]), null, Ci.nsIBrowserDOMWindow.OPEN_NEWTAB, Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal());";
+  await stopBackground();
   await driver.request('POST', `/element/${Object.values(link)[0]}/click`, {});
-  for (let i = 0; i < 50 && !(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', ['http://fixture.test/next'])); i++) await delay(100);
+  await waitForTab('http://fixture.test/next');
   for (let i = 0; i < 50 && await selectedUrl() !== 'http://fixture.test/'; i++) await delay(100);
   assert.equal(await selectedUrl(), 'http://fixture.test/', 'A link that woke the background page took focus from the reading page');
   report.checks.push('A link that wakes the stopped background page still stays behind the reading page in Firefox');
+  await stopBackground();
+  await inChrome(OUTSIDE_LINK, ['http://fixture.test/mail']);
+  await waitForTab('http://fixture.test/mail');
+  for (let i = 0; i < 50 && await selectedUrl() !== 'http://fixture.test/'; i++) await delay(100);
+  assert.equal(await selectedUrl(), 'http://fixture.test/', 'A link from another app that woke the background page took focus from the reading page');
+  report.checks.push('A link from another app that wakes the stopped background page stays behind the reading page in Firefox');
   // The same command the tab strip's + button and Ctrl+T run.
   await inChrome('if (w.BrowserCommands?.openTab) w.BrowserCommands.openTab(); else w.BrowserOpenTab();');
   await delay(1200);
@@ -131,8 +143,7 @@ try {
   report.checks.push('An address opened with Alt+Enter keeps focus in Firefox');
   assert.equal(await openFrom("w.openTrustedLinkIn(arguments[0], 'tab', { inBackground: false });", [reading + 'bookmark']), reading + 'bookmark', 'The bookmark tab was pushed into the background');
   report.checks.push('A bookmark opened in front keeps focus in Firefox');
-  assert.equal(await openFrom("w.browserDOMWindow.openURI(Services.io.newURI(arguments[0]), null, Ci.nsIBrowserDOMWindow.OPEN_NEWTAB, Ci.nsIBrowserDOMWindow.OPEN_EXTERNAL, Services.scriptSecurityManager.getSystemPrincipal());",
-    [reading + 'outside']), reading, 'A link from another app took focus from the reading page');
+  assert.equal(await openFrom(OUTSIDE_LINK, [reading + 'outside']), reading, 'A link from another app took focus from the reading page');
   assert.ok(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', [reading + 'outside']), 'The link from another app did not open its tab');
   report.checks.push('A link from another app stays behind the reading page in Firefox');
 } catch (error) {

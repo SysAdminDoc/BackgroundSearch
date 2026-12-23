@@ -52,7 +52,7 @@ const lastActiveTabs = new Map();
 // New tabs that may have to go behind the previous one, until it's known who opened them.
 const newTabs = new Map();
 // Tabs a page opened. Firefox can report this before the tab itself.
-const linkTabs = new Set();
+const linkTabs = new Map();
 // Tabs this extension is bringing to the front on purpose (foreground engines).
 const selfActivatedTabs = new Set();
 let shiftHeld = false;
@@ -166,58 +166,91 @@ function isUserLoad({ url, transitionType }) {
   return USER_LOADS.has(transitionType);
 }
 
+const wait = (ms, value) => new Promise((resolve) => setTimeout(resolve, ms, value));
+
 function trackNewTab(tabId) {
-  const opened = { activated: false };
+  const opened = { activated: false, kept: false, fromOutside: false };
   opened.byUser = new Promise((resolve) => { opened.settle = resolve; });
-  if (linkTabs.has(tabId)) opened.settle(false);
+  opened.address = new Promise((resolve) => { opened.arrive = resolve; });
   newTabs.set(tabId, opened);
+  if (linkTabs.has(tabId)) opened.settle(false);
+  noteAddress(tabId, linkTabs.get(tabId));
   // A tab that isn't selected by then was opened in the background and is left alone.
   setTimeout(() => { if (!opened.activated) newTabs.delete(tabId); }, 500);
 }
 
+// Where a new tab is headed. The tab itself can say about:blank for a while, and site rules need the address.
+function noteAddress(tabId, url) {
+  if (url && url !== "about:blank") newTabs.get(tabId)?.arrive(url);
+}
+
 // Firefox reports a link's new tab as inactive here and selects it a moment later, so track it either way.
+// In Chromium an inactive tab was opened behind the page, and only the user brings it forward.
 // Keep this listener first: when an event wakes the script, Firefox replays them in the order they're registered.
 api.tabs.onCreated.addListener((tab) => {
+  if (tab.active === false && !api.runtime.getBrowserInfo) return;
   if (!isBrowserPage(tab.pendingUrl || tab.url)) trackNewTab(tab.id);
 });
 
-api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId }) => {
-  linkTabs.add(tabId);
+api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, url }) => {
+  linkTabs.set(tabId, url);
   setTimeout(() => linkTabs.delete(tabId), 500);
   newTabs.get(tabId)?.settle(false);
+  noteAddress(tabId, url);
+});
+
+api.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
+  if (frameId === 0) noteAddress(tabId, url);
 });
 
 api.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId === 0) newTabs.get(details.tabId)?.settle(isUserLoad(details));
+  const opened = details.frameId === 0 && newTabs.get(details.tabId);
+  if (!opened) return;
+  if (details.transitionType === "start_page") opened.fromOutside = true;
+  opened.settle(isUserLoad(details));
+  noteAddress(details.tabId, details.url);
 });
 
-api.tabs.onActivated.addListener(({ tabId, windowId }) => {
+api.tabs.onActivated.addListener(({ tabId, windowId, previousTabId }) => {
   if (selfActivatedTabs.delete(tabId)) newTabs.delete(tabId);
   const opened = newTabs.get(tabId);
   if (opened && !opened.activated) {
     opened.activated = true;
-    settleNewTab(tabId, windowId, opened, lastActiveTabs.get(windowId), shiftHeld)
+    // A script that just woke up doesn't know which tab was in front. Firefox says so here.
+    const last = lastActiveTabs.get(windowId);
+    const previous = last === undefined || last === tabId ? previousTabId : last;
+    settleNewTab(tabId, windowId, opened, previous, shiftHeld)
       .catch((error) => console.error('Could not restore the previous tab', error));
   } else {
     // Selecting a new tab a second time is the user's own choice.
-    opened?.settle(true);
+    if (opened) { opened.kept = true; opened.settle(true); }
     lastActiveTabs.set(windowId, tabId);
   }
 });
 
 // Decide whether a new tab that came to the front stays there.
 async function settleNewTab(tabId, windowId, opened, previous, shift) {
-  const [byUser] = await Promise.all([opened.byUser, whenReady(), new Promise((resolve) => setTimeout(resolve, 50))]);
+  // A page that takes this long to start loading isn't pulled away from someone waiting for it.
+  const [byUser] = await Promise.all([Promise.race([opened.byUser, wait(5000, true)]), whenReady(), wait(50)]);
+  // Some pages open a blank tab first and fill in the address later.
+  const address = byUser || !compiledRules.length ? undefined : await Promise.race([opened.address, wait(1000)]);
   newTabs.delete(tabId);
   const [active] = await api.tabs.query({ active: true, windowId });
   if (active?.id !== tabId) return;
-  // A script that just woke up doesn't know which tab was in front, but a link's tab names the one it came from.
-  if (previous === undefined || previous === tabId) previous = await openerInWindow(active, windowId);
-  // The address is often missing when the tab is created; by now it has usually arrived.
-  const url = active.pendingUrl || active.url;
-  const stays = byUser || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift);
+  // In Chromium, a link's tab names the one it came from.
+  previous ??= await openerInWindow(active, windowId);
+  const shown = active.pendingUrl || active.url;
+  const url = shown && shown !== "about:blank" ? shown : address || shown;
+  const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift)
+    || (!opened.fromOutside && await isPickedFromList(active.openerTabId ?? previous));
   if (stays) lastActiveTabs.set(windowId, tabId);
   else await api.tabs.update(previous, { active: true });
+}
+
+// Chromium's bookmark and history pages open tabs as plain links, but only when the user picks an entry.
+async function isPickedFromList(sourceId) {
+  const source = await api.tabs.get(sourceId).catch(() => null);
+  return isBrowserPage(source?.url) && /:\/\/(?:bookmarks|favorites|history)(?:\/|$)/i.test(source.url);
 }
 
 async function openerInWindow({ openerTabId }, windowId) {
@@ -529,8 +562,9 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     shiftHeld = !!msg.shift;
   } else if (msg.type === "openTab") {
     if (!isWebUrl(msg.url)) return;
+    const shift = shiftHeld;
     whenReady().then(async () => {
-      const bg = shouldForceBackground(msg.url);
+      const bg = shouldForceBackground(msg.url, shift);
       const tab = sender.tab;
       const opts = { url: msg.url, active: !bg };
       if (bg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
