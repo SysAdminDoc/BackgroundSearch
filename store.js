@@ -10,10 +10,13 @@ async function readSynced(area, defaults) {
   const settings = {};
   for (const [key, fallback] of Object.entries(defaults)) {
     let value = key in stored ? stored[key] : structuredClone(fallback);
-    for (let n = 2; stored[`${key}.${n}`]; n++) {
+    let n = 2;
+    for (; stored[`${key}.${n}`]; n++) {
       const part = stored[`${key}.${n}`];
       value = Array.isArray(part) ? [...value, ...part] : { ...value, ...part };
     }
+    // Two computers that changed a list before they synced can each supply a part, with an entry in both.
+    if (n > 2 && Array.isArray(value)) value = [...new Map(value.map((entry) => [entry.id || JSON.stringify(entry), entry])).values()];
     settings[key] = value;
   }
   return settings;

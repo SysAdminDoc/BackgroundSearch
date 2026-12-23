@@ -223,6 +223,11 @@ test('settings saved by an earlier version load as they are, and short lists kee
   await writeSynced(area, few);
   assert.deepEqual(plain(area.stored), plain(few));
 });
+test('parts saved by two computers at once never list an engine twice', async () => {
+  const { readSynced } = store(), engines = manyEngines(3);
+  const area = syncStorage({ customEngines: engines.slice(0, 2), 'customEngines.2': engines.slice(1) });
+  assert.deepEqual(plain(await readSynced(area, { customEngines: [] })), { customEngines: engines });
+});
 test('defaults handed out for missing settings are copies', async () => {
   const { readSynced } = store(), defaults = { fgEngines: [] };
   (await readSynced(syncStorage(), defaults)).fgEngines.push('google');
