@@ -691,6 +691,23 @@ function renderSiteRules() {
   }
 }
 
+// True for a pattern such as (a+)+, where a repeated group holds something that also repeats or may be left out.
+// Browsers can need minutes to turn down an address for one of those, and web pages choose the addresses.
+function hasNestedRepeat(pattern) {
+  const groups = [false]; // For each group still open: does it hold such a part?
+  let ended = false; // The same, for a group that closed just before this point.
+  // In order: escapes, character classes, the start of a group, repeats, anything else.
+  for (const [part] of pattern.matchAll(/\\[^]|\[(?:\\[^]|[^\]\\])*\]|\((?:\?(?:<?[=!]|<[^>]*>|[a-z-]*:))?|[*+?]|\{\d+(?:,\d*)?\}|[^]/g)) {
+    const repeats = /^(?:[*+]|\{\d)/.test(part);
+    if (repeats && ended) return true;
+    if (part[0] === "(") groups.push(false);
+    if ((repeats && !/^\{\d+\}$/.test(part)) || part === "?") groups[groups.length - 1] = true;
+    ended = part === ")" && groups.pop();
+    if (ended) groups[groups.length - 1] = true;
+  }
+  return false;
+}
+
 async function addSiteRule() {
   const patternInput = document.getElementById("newRulePattern");
   const typeSelect = document.getElementById("newRuleType");
@@ -701,6 +718,10 @@ async function addSiteRule() {
     if (pattern.length > 256) throw new Error('Rule is too long.');
     if (typeSelect.value === 'regex') new RegExp(pattern);
   } catch { showToast('Enter a valid pattern of up to 256 characters.', true); return; }
+  if (typeSelect.value === 'regex' && hasNestedRepeat(pattern)) {
+    showToast("This rule repeats a group that repeats inside, so it could freeze the browser. Try a wildcard rule.", true);
+    return;
+  }
   patternInput.style.borderColor = "";
 
   if (!settings.siteRules) settings.siteRules = [];
@@ -838,7 +859,9 @@ document.getElementById("importFile").addEventListener("change", async (e) => {
     const text = await file.text();
     const raw = JSON.parse(text);
     const imported = sanitizeImport(raw);
-    await changeWithUndo("Config imported", () => { settings = { ...structuredClone(DEFAULTS), ...imported }; });
+    const slow = imported.siteRules?.find((rule) => rule.type === "regex" && hasNestedRepeat(rule.pattern));
+    if (slow) showToast(`Nothing imported. The rule ${slow.pattern} repeats a group that repeats inside, so it could freeze the browser.`, true);
+    else await changeWithUndo("Config imported", () => { settings = { ...structuredClone(DEFAULTS), ...imported }; });
   } catch {
     showToast("Invalid config file", true);
   }

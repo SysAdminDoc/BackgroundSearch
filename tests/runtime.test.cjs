@@ -555,6 +555,32 @@ for (const [where, options, expected] of [
     assert.deepEqual(page.did, expected);
   });
 }
+const SLOW_RULES = ['(a+)+$', '(a*)*b', '([a-z]+\\.)+example', '(?:a|b+)*c', '(a?){30}a', '((a+)b)+', '(?<name>x+){2,}', '((?:a+))+', '(a{2,5})*', '([)]+)+', '(\\(a+)+', '(a+)+?'];
+const FINE_RULES = ['^(docs|www)\\.example\\.org$', '^([a-z0-9-]+\\.)?example\\.com$', '(ab)+c+', '(?:www\\.)+x', '[(a+)]+', '\\(a+\\)+', '(a{2}\\.)+', '(?=a+)b', '(?<!x+)y', '(?<=a)(b)+', 'a+?b*', '([+*?])+', '(a+)b(c)+', 'a{,3}(b{)+'];
+test('a regex rule that repeats inside a repeat is told apart from ordinary ones', async () => {
+  const { run } = await settingsPage({});
+  const refused = list => list.filter(pattern => { new RegExp(pattern); return run(`hasNestedRepeat(${JSON.stringify(pattern)})`); });
+  assert.deepEqual(refused(SLOW_RULES), SLOW_RULES);
+  assert.deepEqual(refused(FINE_RULES), []);
+});
+test('a regex rule that could freeze the browser is refused with a reason', async () => {
+  const page = await settingsPage({});
+  const add = (newRulePattern, newRuleType) => {
+    page.run(`for (const [id, value] of Object.entries(${JSON.stringify({ newRulePattern, newRuleType, newRuleAction: 'fg' })})) document.getElementById(id).value = value;`);
+    return page.click(page.nodes.addSiteRuleBtn);
+  };
+  await add('(a+)+$', 'regex');
+  assert.match(page.toast(), /could freeze the browser/);
+  assert.equal(page.saved().siteRules, undefined);
+  await add('(a+)+$', 'glob');
+  await add('^docs\\.', 'regex');
+  assert.deepEqual(page.saved().siteRules.map(rule => rule.pattern), ['(a+)+$', '^docs\\.']);
+  const file = { quickMenu: true, siteRules: [{ pattern: 'a.example', type: 'exact', action: 'fg' }, { pattern: '(b+)+$', type: 'regex', action: 'bg' }] };
+  await page.click(page.nodes.importFile, 'change', { target: { files: [{ text: async () => JSON.stringify(file) }] } });
+  assert.match(page.toast(), /^Nothing imported.*\(b\+\)\+\$/);
+  assert.equal(page.saved().siteRules.length, 2);
+  assert.notEqual(page.saved().quickMenu, true);
+});
 test('the popup offers the settings tab, and the tab does not', async () => {
   const popup = await settingsPage({}), tab = await settingsPage({}, { tab: true });
   assert.deepEqual([popup.nodes.openInTab.hidden, tab.nodes.openInTab.hidden], [false, true]);

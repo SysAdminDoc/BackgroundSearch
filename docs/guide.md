@@ -31,7 +31,7 @@ OpenSearch import supports HTTP(S) descriptors with a GET `Url` of type `text/ht
 
 Rules match the destination hostname. `example.org` matches exactly. `*.example.org` matches subdomains but not the bare domain. A wildcard `*` matches any number of characters and `?` matches one. Regex rules are limited to 256 characters, so keep them to simple anchored expressions.
 
-A regex that repeats a group which already repeats, like `(a+)+$`, can take a very long time on some addresses. A wildcard rule never does.
+A regex that repeats a group which already repeats, like `(a+)+$`, can take a very long time on some addresses, so Settings won't add or import one. A wildcard rule never has that problem.
 
 The first matching rule wins. An explicit foreground or background rule takes priority over the global toggle and Shift. The default action falls back to the global toggle and current Shift state.
 
