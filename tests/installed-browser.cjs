@@ -338,13 +338,13 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await waitFor(async () => (await panel.locator('.history-item').count()) === 0, 'History was not cleared');
   await screenshot(panel, 'sidepanel-empty');
   passed('Narrow side panel opens searches, records history and clears it');
-  const settingsTab = await context.newPage();
-  await settingsTab.goto(`${extensionOrigin}/popup.html`);
+  const opener = await context.newPage();
+  await opener.goto(`${extensionOrigin}/popup.html`);
   await delay(300);
-  await settingsTab.locator('#openPanel').click();
+  await opener.locator('#openPanel').click();
   const panels = () => worker.evaluate(async () => (await chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] })).length);
   await waitFor(async () => await panels() === 1, 'The side panel did not open');
-  await settingsTab.close();
+  await opener.close();
   passed('The link in the settings opens the real side panel');
   assert.deepEqual(report.outside, []);
   passed('The settings, Quick Menu and side panel ask no website for icons');
