@@ -21,6 +21,8 @@ Importing an OpenSearch descriptor fetches the URL you enter. The target server 
 
 A custom template may include `%url`, `%title` or `%host`. Those placeholders send information about the current page to the engine you configured when the search path supports them. Check the template before using it on a private page.
 
+When you install it, Firefox lists the kinds of data an extension sends anywhere, and for BackgroundSearch it names three. **Search terms** are what you search for. **Website content** is the text or image address you pick on a page, and the page title when a template uses `%title`. **Browsing activity** is the page address or site name when a template uses `%url` or `%host`. All of it goes to the search engine you chose, only when you search, and none of it goes to the developer.
+
 ## Clipboard and page access
 
 Clipboard text is requested only after you choose **Search clipboard text**. That text becomes a query sent to the selected engine. It isn't polled or read in the background. Your browser or the active page can block access.

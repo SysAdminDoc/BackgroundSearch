@@ -89,8 +89,9 @@ def validate_manifest(target: str, manifest: dict) -> str:
         if not gecko.get("id"):
             raise SystemExit("firefox: browser_specific_settings.gecko.id is required")
         data_permissions = gecko.get("data_collection_permissions", {})
-        if data_permissions.get("required") != ["none"]:
-            raise SystemExit("firefox: gecko.data_collection_permissions.required must be ['none']")
+        sent = ["searchTerms", "browsingActivity", "websiteContent"]
+        if data_permissions.get("required") != sent:
+            raise SystemExit(f"firefox: gecko.data_collection_permissions.required must be {sent}")
         if background.get("scripts") != ["store.js", "background.js"]:
             raise SystemExit("firefox: background.scripts must load store.js, then background.js")
         if "service_worker" in background:
