@@ -206,6 +206,35 @@ test('Search All opens its results in the order of the engine list', async () =>
   assert.deepEqual((await searchAll({ enabledEngines, tabPlacement: 'end' })).hosts, [1, 90, ...hosts]);
   assert.equal((await searchAll({ enabledEngines })).grouped.length, 7);
 });
+test('searches from a private window leave nothing behind', async () => {
+  for (const [incognito, expected] of [[true, []], [false, ['github', 'google']]]) {
+    const tab = { ...readingTab, incognito };
+    const bg = background({ cold: true, sync: { enabledEngines: ['google', 'github'] }, tabs: { async query() { return [tab]; } } });
+    bg.events.contextClick({ menuItemId: 'search_github', selectionText: 'css grid' }, tab);
+    bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css grid' }, tab);
+    bg.events.omnibox('css grid', 'newForegroundTab');
+    const reply = await new Promise(resolve => bg.events.message({ type: 'panelSearch', engineId: 'google', text: 'css grid' }, {}, resolve));
+    await settle();
+    assert.equal(urls(bg).length, 5);
+    assert.deepEqual(Object.keys(bg.stored.local.engineStats || {}).sort(), expected);
+    assert.equal(reply.isPrivate, incognito);
+  }
+});
+test('the side panel keeps a private search out of its history', async () => {
+  for (const isPrivate of [true, false]) {
+    const nodes = {}, local = {};
+    const node = () => ({ children: [], on: {}, append() {}, appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; } });
+    const document = { getElementById: id => nodes[id] ??= node(), createElement: node, documentElement: { dataset: {} } };
+    const chrome = { runtime: { getURL: name => name, async sendMessage() { return { ok: true, isPrivate }; } }, storage: { onChanged: { addListener() {} },
+      sync: { async get(defaults) { return defaults; } }, local: { async get(defaults) { return { ...defaults, ...local }; }, async set(data) { Object.assign(local, data); } } } };
+    const ctx = vm.createContext({ chrome, document, console, URL, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
+    vm.runInContext(fs.readFileSync(path.join(root, 'sidepanel.js'), 'utf8'), ctx);
+    await settle();
+    await vm.runInContext(`doSearch('css grid', 'google')`, ctx);
+    assert.equal(nodes.searchStatus.textContent, 'Opened Google.');
+    assert.equal((local.searchHistory || []).length, isPrivate ? 0 : 1);
+  }
+});
 test('POST navigation expands query and page fields without executing non-web URLs', () => {
   const bg = background();
   const value = bg.run(`engineNavigationUrl({url:'https://search.test/?query=%s',method:'POST',postParams:'q=%s&source=%host'}, 'A & B', {url:'https://docs.test/page'})`);

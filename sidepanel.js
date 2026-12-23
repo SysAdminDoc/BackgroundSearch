@@ -60,7 +60,7 @@ async function doSearch(query, engineId) {
   try {
     const result = await api.runtime.sendMessage({ type: 'panelSearch', text: query.trim(), engineId });
     if (!result?.ok) throw new Error(result?.error || 'Could not open search.');
-    await saveHistory(query.trim(), engine.name);
+    if (!result.isPrivate) await saveHistory(query.trim(), engine.name);
     await renderHistory();
     status.textContent = `Opened ${engine.name}.`;
   } catch (error) {

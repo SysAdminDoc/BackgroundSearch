@@ -7,7 +7,8 @@ let ENGINES = [];
 
 let statsQueue = Promise.resolve();
 
-function trackEngineUse(engineId) {
+function trackEngineUse(engineId, tab) {
+  if (tab?.incognito) return Promise.resolve(); // Nothing from a private window is stored.
   const next = statsQueue.then(() => recordEngineUse(engineId));
   statsQueue = next.catch(error => console.error('Could not save engine usage', error));
   return next;
@@ -466,7 +467,7 @@ async function searchWithEngine(engine, text, tab) {
     await createResultTab(opts);
     if (!active) { bgTabCount++; updateBadge(); }
   }
-  await trackEngineUse(engine.id);
+  await trackEngineUse(engine.id, tab);
 }
 
 async function createResultTab(options) {
@@ -540,7 +541,7 @@ async function onMenuClick(info, tab) {
         const created = await createResultTab(opts);
         tabIds.push(created.id);
         if (!isFg) { bgTabCount++; updateBadge(); }
-        trackEngineUse(eng.id);
+        trackEngineUse(eng.id, tab);
       }
       i += BATCH;
       if (i < enabled.length) { setTimeout(openBatch, 100); return; }
@@ -597,7 +598,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (!engine || typeof msg.text !== 'string' || !msg.text.trim()) throw new Error('Choose an enabled search engine.');
       const tab = sender.tab || (await api.tabs.query({ active: true, currentWindow: true }))[0];
       await searchWithEngine(engine, msg.text.trim(), tab);
-      return { ok: true, engineName: engine.name };
+      return { ok: true, engineName: engine.name, isPrivate: Boolean(tab?.incognito) };
     })().then(sendResponse).catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   } else if (msg.type === "resetBadge") {
@@ -725,16 +726,13 @@ api.omnibox.onInputEntered.addListener(async (text, disposition) => {
   const engine = bang ? bang.engine : getOmniboxEngine();
   const query = bang ? bang.query : text.trim();
   if (!engine || !query) return;
-  const url = engineNavigationUrl(engine, query, (await api.tabs.query({ active: true, currentWindow: true }))[0]);
-  trackEngineUse(engine.id);
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  const url = engineNavigationUrl(engine, query, tab);
+  trackEngineUse(engine.id, tab);
 
-  if (disposition === "currentTab") {
-    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-    if (tab) { api.tabs.update(tab.id, { url }); return; }
-  }
+  if (disposition === "currentTab" && tab) { api.tabs.update(tab.id, { url }); return; }
 
   const fg = disposition === "newForegroundTab";
-  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const opts = { url, active: fg };
   if (!fg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
   await createResultTab(opts);
