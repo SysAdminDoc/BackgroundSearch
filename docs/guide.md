@@ -74,6 +74,6 @@ Run `python -B build_extension.py` for separate Chrome and Firefox packages. It 
 
 For the installed Chromium checks, run `npm ci`, `npx playwright install chromium`, then `npm run test:browser`. That lane uses a fresh owned profile with `--headless=new`, blocks outside traffic through a local proxy and preserves screenshots under ignored `test-results/`. It doesn't use your personal browser or clipboard. Provider destinations are verified against browser tab URLs, not live search results.
 
-The optional secondary CRX is built with `node tools/package-crx.mjs`. Keep `BackgroundSearch-selfhost.pem` private and stable. Restore it from your private backup for later releases. `--create-key` is only for the first self-hosted package. Replacing the key changes the CRX identity.
+The optional secondary CRX is built with `node tools/package-crx.mjs`. It's signed with `.keys/BackgroundSearch/BackgroundSearch-selfhost.pem` in your home folder, outside this repository. Keep that file private and stable. Restore it from your private backup for later releases. `--create-key` is only for the first self-hosted package. Replacing the key changes the CRX identity.
 
 See [verification notes](verification.md) for the tested browsers and remaining external checks.
