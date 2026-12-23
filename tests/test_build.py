@@ -31,6 +31,9 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(builder.validate_manifest('chrome', chrome),
                          builder.validate_manifest('firefox', firefox))
 
+    def test_chrome_package_states_the_version_it_needs(self):
+        self.assertEqual(builder.read_json(ROOT / 'manifest.json')['minimum_chrome_version'], '116')
+
     def test_refuses_unexpected_clean_target(self):
         with tempfile.TemporaryDirectory(prefix='backgroundsearch-protected-test-') as temporary:
             marker = Path(temporary) / 'keep.txt'

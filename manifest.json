@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "BackgroundSearch",
   "version": "2.7.1",
+  "minimum_chrome_version": "116",
   "description": "Forces new tabs to open in the background and adds custom search engines to the right-click context menu.",
   "omnibox": { "keyword": "bs" },
   "permissions": [

@@ -41,6 +41,8 @@ Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTu
 
 ### Chrome and Chromium
 
+The Chrome package requires **version 116 or newer** of Chrome, Edge, Brave or another Chromium browser.
+
 1. Download and extract the **Chrome ZIP** into a permanent folder.
 2. Open `chrome://extensions` and enable **Developer mode**. In Edge, use `edge://extensions`.
 3. Click **Load unpacked** and select the extracted folder that contains `manifest.json`.
