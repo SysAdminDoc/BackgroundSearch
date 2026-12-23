@@ -25,6 +25,7 @@ COMMON_FILES = [
     "post.html",
     "post.js",
     "quickmenu.js",
+    "store.js",
     "privacy.html",
     "icons/16.png",
     "icons/32.png",
@@ -87,8 +88,8 @@ def validate_manifest(target: str, manifest: dict) -> str:
         data_permissions = gecko.get("data_collection_permissions", {})
         if data_permissions.get("required") != ["none"]:
             raise SystemExit("firefox: gecko.data_collection_permissions.required must be ['none']")
-        if background.get("scripts") != ["background.js"]:
-            raise SystemExit("firefox: background.scripts must load background.js")
+        if background.get("scripts") != ["store.js", "background.js"]:
+            raise SystemExit("firefox: background.scripts must load store.js, then background.js")
         if "service_worker" in background:
             raise SystemExit("firefox: service_worker must stay out of the Firefox manifest")
         forbidden = {"sidePanel", "tabGroups"}

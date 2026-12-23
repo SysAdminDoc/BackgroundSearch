@@ -3,6 +3,9 @@
 
 const api = globalThis.browser || globalThis.chrome;
 
+// Firefox loads store.js from the manifest instead.
+if (typeof importScripts === "function") importScripts("store.js");
+
 let ENGINES = [];
 
 let statsQueue = Promise.resolve();
@@ -74,7 +77,7 @@ async function loadEngines() {
 }
 
 async function readSettings() {
-  settings = await api.storage.sync.get(DEFAULTS);
+  settings = await readSynced(api.storage.sync, DEFAULTS);
   compileRules();
 }
 

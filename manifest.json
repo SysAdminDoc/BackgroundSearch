@@ -26,7 +26,7 @@
     },
     {
       "matches": ["<all_urls>"],
-      "js": ["quickmenu.js"],
+      "js": ["store.js", "quickmenu.js"],
       "run_at": "document_idle"
     }
   ],

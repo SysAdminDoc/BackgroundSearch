@@ -38,8 +38,7 @@ async function load() {
   const resp = await fetch(api.runtime.getURL("engines.json"));
   ENGINES = await resp.json();
 
-  const data = await api.storage.sync.get(DEFAULTS);
-  settings = data;
+  settings = await readSynced(api.storage.sync, DEFAULTS);
 
   document.getElementById("bgTabsEnabled").checked = settings.bgTabsEnabled;
   document.getElementById("searchEnabled").checked = settings.searchEnabled;
@@ -247,18 +246,30 @@ async function toggleEngine(id, on) {
   if (!(await save())) return;
 }
 
+// Name the list to shorten, so the message is something the user can act on.
+function whyNotSaved(error) {
+  const reason = String(error?.message || error);
+  if (/MAX_WRITE_OPERATIONS/.test(reason)) return "Not saved. The browser limits how often settings can change. Wait a minute, then try again.";
+  if (!/quota/i.test(reason)) return "Not saved. Close this window, open it again and retry.";
+  const lists = { customEngines: "custom engines", siteRules: "site rules", engineGroups: "engine groups" };
+  const length = (key) => JSON.stringify(settings[key] || []).length;
+  const longest = Object.keys(lists).sort((a, b) => length(b) - length(a))[0];
+  return `Not saved. Your ${lists[longest]} take up too much space. Export your settings, then remove some.`;
+}
+
 const SYNC_QUOTA = 102400;
 const SYNC_WARN_THRESHOLD = 0.8;
 
 async function save() {
   try {
-    await api.storage.sync.set(settings);
+    await writeSynced(api.storage.sync, settings);
   } catch (err) {
     console.error('Settings were not saved', err);
+    const message = whyNotSaved(err);
     await load();
     renderGroups();
     renderSiteRules();
-    showToast('Not saved. Export your settings, then reduce the number of custom engines or rules.', true);
+    showToast(message, true);
     return false;
   }
   if (api.storage.sync.getBytesInUse) {

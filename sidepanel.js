@@ -10,7 +10,7 @@ async function load() {
   const resp = await fetch(api.runtime.getURL("engines.json"));
   ENGINES = await resp.json();
 
-  const data = await api.storage.sync.get({
+  const data = await readSynced(api.storage.sync, {
     enabledEngines: ["google"],
     customEngines: [],
     engineOrder: [],

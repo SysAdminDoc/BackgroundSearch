@@ -11,7 +11,7 @@
   let shadow = null;
 
   async function loadConfig() {
-    const data = await api.storage.sync.get({
+    const data = await readSynced(api.storage.sync, {
       quickMenu: false,
       enabledEngines: ["google"],
       customEngines: [],
@@ -147,7 +147,9 @@
 
   api.storage.onChanged.addListener((changes, areaName) => {
     if (areaName && areaName !== "sync") return;
-    if (['quickMenu', 'enabledEngines', 'customEngines', 'engineOrder'].some(key => key in changes)) {
+    // A long list is saved in parts, as in "customEngines.2".
+    const changed = Object.keys(changes).map(key => key.split('.')[0]);
+    if (['quickMenu', 'enabledEngines', 'customEngines', 'engineOrder'].some(key => changed.includes(key))) {
       hideMenu();
       loadConfig().catch(error => console.error('BackgroundSearch settings could not load', error));
     }

@@ -23,7 +23,7 @@
     "scripting"
   ],
   "background": {
-    "scripts": ["background.js"]
+    "scripts": ["store.js", "background.js"]
   },
   "content_scripts": [
     {
@@ -33,7 +33,7 @@
     },
     {
       "matches": ["<all_urls>"],
-      "js": ["quickmenu.js"],
+      "js": ["store.js", "quickmenu.js"],
       "run_at": "document_idle"
     }
   ],

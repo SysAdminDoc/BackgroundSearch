@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
+// Runs extension scripts in one page, in the order the manifest or the page loads them.
+function runScripts(ctx, ...names) {
+  for (const name of names) vm.runInContext(fs.readFileSync(path.join(root, name), 'utf8'), ctx);
+}
 
 // `cold` starts the script the way the browser wakes it for an event: engines and settings still have to be read.
 // `faster` divides the script's own waits, for the ones that are too long to sit through. `load` is how long the engine
@@ -39,7 +43,7 @@ function background({ firefox = false, cold = false, faster = 1, load = 20, sync
     setTimeout: (fn, ms, ...args) => setTimeout(fn, ms / faster, ...args),
     fetch: async () => { if (!cold) return new Promise(() => {}); await new Promise(resolve => setTimeout(resolve, load)); return { json: async () => JSON.parse(engines) }; },
     structuredClone });
-  vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
+  runScripts(ctx, 'store.js', 'background.js');
   if (!cold) vm.runInContext(`ENGINES = ${engines}; settings.enabledEngines = ['google', 'youtube', 'github'];`, ctx);
   return { ctx, calls, menus, events, stored, run: code => vm.runInContext(code, ctx) };
 }
@@ -129,8 +133,7 @@ async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 
   let changed;
   const chrome = { storage: { sync: { async get(defaults) { return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
     runtime: { async sendMessage(msg) { messages.push(msg); return msg.type === 'getEngines' ? JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8')) : reply; } } };
-  vm.runInContext(fs.readFileSync(path.join(root, 'quickmenu.js'), 'utf8'),
-    vm.createContext({ chrome, document, window, URL, setTimeout, console: { error() {} } }));
+  runScripts(vm.createContext({ chrome, document, window, URL, setTimeout, structuredClone, console: { error() {} } }), 'store.js', 'quickmenu.js');
   const pause = () => new Promise(resolve => setTimeout(resolve, 30));
   await pause();
   page.select = async (event = {}) => { document.on.mouseup({ isTrusted: true, button: 0, clientX: 5, clientY: 5, target: document.documentElement, ...event }); await pause(); };
@@ -175,6 +178,73 @@ test('Quick Menu icons are fetched without naming the page being read', async ()
   const icons = page.buttons().map(button => button.children.find(node => node.tagName === 'img'));
   assert.equal(icons.length, 2);
   for (const icon of icons) assert.equal(icon.referrerPolicy, 'no-referrer');
+});
+// Browser sync storage with the limits browsers put on it.
+function syncStorage(stored = {}) {
+  const size = (key, value) => Buffer.byteLength(key + JSON.stringify(value));
+  return { stored, async get(defaults) { return structuredClone({ ...(defaults || {}), ...stored }); },
+    async set(items) {
+      const next = { ...stored, ...structuredClone(items) };
+      for (const key of Object.keys(items)) if (size(key, items[key]) > 8192) throw new Error('Resource::kQuotaBytesPerItem quota exceeded');
+      if (Object.entries(next).reduce((sum, item) => sum + size(...item), 0) > 102400) throw new Error('Resource::kQuotaBytes quota exceeded');
+      Object.assign(stored, next);
+    } };
+}
+const manyEngines = count => Array.from({ length: count }, (_, i) => ({ id: `custom_17660000${i}`, name: `Zoeksite número ${i}`, url: `https://search-${i}.example.org/find?q=%s`, color: '#89b4fa' }));
+// Objects made inside a sandbox count as different from the test's own, so compare plain copies.
+const plain = value => JSON.parse(JSON.stringify(value));
+function store() {
+  const ctx = vm.createContext({ structuredClone, TextEncoder });
+  runScripts(ctx, 'store.js');
+  return ctx;
+}
+test('long lists save and load past the 8 KB limit on one item', async () => {
+  const { readSynced, writeSynced } = store(), area = syncStorage();
+  const defaults = { bgTabsEnabled: true, customEngines: [], siteRules: [], engineOrder: [], engineGroupMap: {}, omniboxEngineId: '' };
+  const engines = manyEngines(200), ids = engines.map(engine => engine.id);
+  const long = { bgTabsEnabled: false, customEngines: engines, engineOrder: ids, omniboxEngineId: '',
+    siteRules: Array.from({ length: 200 }, (_, i) => ({ pattern: `*.department-${i}.example.org`, type: 'glob', action: 'bg' })),
+    engineGroupMap: Object.fromEntries(ids.map(id => [id, 'grp_1766000000000'])) };
+  await writeSynced(area, long);
+  assert.deepEqual(plain(await readSynced(area, defaults)), long);
+  // Shortening a list must not bring back what an earlier, longer one left in storage.
+  const short = { ...long, customEngines: engines.slice(0, 3), siteRules: [], engineGroupMap: { [ids[0]]: 'grp_1' } };
+  await writeSynced(area, short);
+  assert.deepEqual(plain(await readSynced(area, defaults)), short);
+  await writeSynced(area, long);
+  assert.deepEqual(plain(await readSynced(area, defaults)), long);
+});
+test('settings saved by an earlier version load as they are, and short lists keep that shape', async () => {
+  const { readSynced, writeSynced } = store();
+  const old = { quickMenu: true, customEngines: manyEngines(60), enabledEngines: ['google'] }, area = syncStorage(structuredClone(old));
+  const settings = await readSynced(area, { quickMenu: false, customEngines: [], enabledEngines: [], siteRules: [] });
+  assert.deepEqual(plain(settings), { ...old, siteRules: [] });
+  const few = { ...settings, customEngines: manyEngines(5) };
+  await writeSynced(area, few);
+  assert.deepEqual(plain(area.stored), plain(few));
+});
+test('defaults handed out for missing settings are copies', async () => {
+  const { readSynced } = store(), defaults = { fgEngines: [] };
+  (await readSynced(syncStorage(), defaults)).fgEngines.push('google');
+  assert.deepEqual(defaults, { fgEngines: [] });
+});
+test('a failed save names the list to shorten', () => {
+  const run = popup();
+  const why = message => run(`whyNotSaved(new Error(${JSON.stringify(message)}))`);
+  run(`settings = { customEngines: ${JSON.stringify(manyEngines(5))}, siteRules: [], engineGroups: [] }`);
+  assert.match(why('Resource::kQuotaBytes quota exceeded'), /custom engines take up too much space/);
+  run(`settings.siteRules = Array(200).fill({ pattern: '*.example.org', type: 'glob', action: 'bg' })`);
+  assert.match(why('QuotaExceededError: storage.sync API call exceeded its quota limitations.'), /site rules take up too much space/);
+  assert.match(why('This request exceeds the MAX_WRITE_OPERATIONS_PER_MINUTE quota.'), /Wait a minute/);
+  assert.doesNotMatch(why('Extension context invalidated.'), /space/);
+});
+test('a search with an engine saved in a later part works', async () => {
+  const area = syncStorage();
+  await store().writeSynced(area, { customEngines: manyEngines(200), enabledEngines: ['custom_17660000199'] });
+  const bg = background({ cold: true, sync: area.stored });
+  bg.events.contextClick({ menuItemId: 'search_custom_17660000199', selectionText: 'css' }, readingTab);
+  await settle();
+  assert.deepEqual(urls(bg), ['https://search-199.example.org/find?q=css']);
 });
 test('concurrent engine usage is not lost', async () => {
   const bg = background();
@@ -227,9 +297,9 @@ test('the side panel keeps a private search out of its history', async () => {
     const node = () => ({ children: [], on: {}, append() {}, appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; } });
     const document = { getElementById: id => nodes[id] ??= node(), createElement: node, documentElement: { dataset: {} } };
     const chrome = { runtime: { getURL: name => name, async sendMessage() { return { ok: true, isPrivate }; } }, storage: { onChanged: { addListener() {} },
-      sync: { async get(defaults) { return defaults; } }, local: { async get(defaults) { return { ...defaults, ...local }; }, async set(data) { Object.assign(local, data); } } } };
-    const ctx = vm.createContext({ chrome, document, console, URL, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
-    vm.runInContext(fs.readFileSync(path.join(root, 'sidepanel.js'), 'utf8'), ctx);
+      sync: { async get() { return {}; } }, local: { async get(defaults) { return { ...defaults, ...local }; }, async set(data) { Object.assign(local, data); } } } };
+    const ctx = vm.createContext({ chrome, document, console, URL, structuredClone, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
+    runScripts(ctx, 'store.js', 'sidepanel.js');
     await settle();
     await vm.runInContext(`doSearch('css grid', 'google')`, ctx);
     assert.equal(nodes.searchStatus.textContent, 'Opened Google.');
@@ -319,7 +389,7 @@ function popup() {
   const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name } }, URL, URLSearchParams, console,
     document: { getElementById() { return node; }, querySelectorAll() { return []; } },
     fetch: () => new Promise(() => {}) });
-  vm.runInContext(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), ctx);
+  runScripts(ctx, 'store.js', 'popup.js');
   return code => vm.runInContext(code, ctx);
 }
 for (const data of [null, [], { enabledEngines: 'google' }, { quickMenu: 'yes' }, { siteRules: [null] },

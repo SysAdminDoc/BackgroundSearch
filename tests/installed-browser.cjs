@@ -43,7 +43,7 @@ async function selectText(page) {
 async function screenshot(page, name) { await delay(300); await page.screenshot({ path: path.join(output, name + '.png'), animations: 'disabled' }); }
 
 (async () => {
-  for (const name of ['background.js', 'content.js', 'quickmenu.js', 'popup.html', 'popup.js', 'sidepanel.html', 'sidepanel.js', 'privacy.html', 'INSTALL.html']) {
+  for (const name of ['background.js', 'store.js', 'content.js', 'quickmenu.js', 'popup.html', 'popup.js', 'sidepanel.html', 'sidepanel.js', 'privacy.html', 'INSTALL.html']) {
     assert.equal(fs.readFileSync(path.join(stage, name), 'utf8'), fs.readFileSync(path.join(root, name), 'utf8'), `Stale packaged file: ${name}`);
   }
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
