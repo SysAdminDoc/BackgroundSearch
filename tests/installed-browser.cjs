@@ -204,6 +204,30 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await waitFor(async () => (await panel.locator('.history-item').count()) === 0, 'History was not cleared');
   await screenshot(panel, 'sidepanel-empty');
   passed('Narrow side panel opens searches, records history and clears it');
+  // Stop the worker the way the browser does after 30 idle seconds. The settings page stands in for it to read tabs.
+  const stopper = await context.browser().newBrowserCDPSession();
+  const workerTarget = async () => (await stopper.send('Target.getTargets')).targetInfos.find(target => target.type === 'service_worker' && target.url === `${extensionOrigin}/background.js`);
+  const stopWorker = async () => {
+    await stopper.send('Target.closeTarget', { targetId: (await workerTarget()).targetId });
+    await waitFor(async () => !await workerTarget(), 'The worker kept running');
+  };
+  const tabsNow = () => popup.evaluate(async () => (await chrome.tabs.query({})).map(tab => ({ url: tab.url || tab.pendingUrl, active: tab.active })));
+  const opened = async url => (await tabsNow()).filter(tab => tab.url.startsWith(url)).length;
+  await page.bringToFront();
+  await waitFor(async () => (await tabsNow()).some(tab => tab.active && tab.url === origin + '/'), 'The reading page did not come back to the front');
+  await stopWorker();
+  await page.locator('#new-tab').click();
+  await waitFor(async () => await opened(origin + '/next') > 0, 'Link did not open its tab');
+  // The new tab is in front until the browser has started the worker, which can take seconds on a busy computer.
+  await waitFor(async () => (await tabsNow()).some(tab => tab.active && tab.url === origin + '/'), 'A link that woke the worker took focus from the reading page');
+  await selectText(page);
+  const before = await opened('https://www.google.com/search');
+  const box = await page.locator('bs-quickmenu').boundingBox();
+  await stopWorker();
+  await page.mouse.click(box.x + 18, box.y + 18);
+  await waitFor(async () => await opened('https://www.google.com/search') > before, 'A Quick Menu search that woke the worker opened nothing');
+  await stopper.detach();
+  passed('A link and a Quick Menu search still work when they wake a stopped worker');
   await popup.locator('#disableAll').click();
   await waitFor(() => panel.locator('#searchBtn').isDisabled(), 'Panel did not observe disabled engines');
   passed('Side panel follows live engine changes and never substitutes a disabled provider');

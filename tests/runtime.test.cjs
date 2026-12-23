@@ -5,11 +5,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 
-function background({ firefox = false } = {}) {
+// `cold` starts the script the way the browser wakes it for an event: engines and settings still have to be read.
+function background({ firefox = false, cold = false, sync = {}, tabs = {}, action = {} } = {}) {
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
   const calls = [];
-  const stored = { sync: {}, local: {} };
+  const stored = { sync, local: {} };
+  const engines = fs.readFileSync(path.join(root, 'engines.json'), 'utf8');
   const storage = area => ({
     async get(defaults) { return { ...(defaults || {}), ...structuredClone(stored[area]) }; },
     async set(data) { Object.assign(stored[area], structuredClone(data)); },
@@ -22,17 +24,19 @@ function background({ firefox = false } = {}) {
       async query() { return [{ id: 1, index: 0, windowId: 1, url: 'https://example.org/docs', title: 'Example docs' }]; },
       async create(opts) { calls.push(opts); return { ...opts, id: calls.length + 1 }; },
       async update(id, opts) { calls.push({ id, ...opts }); },
+      ...tabs,
     },
     webNavigation: { onCreatedNavigationTarget: event('linkTarget'), onCommitted: event('committed') },
     windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
-    action: {}, contextMenus: { onClicked: event('contextClick'), async removeAll() {}, create() {} },
+    action, contextMenus: { onClicked: event('contextClick'), async removeAll() {}, create() {} },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
     storage: { sync: storage('sync'), local: storage('local'), onChanged: event('storage') },
   };
   const ctx = vm.createContext({ chrome, URL, URLSearchParams, console, setTimeout, clearTimeout,
-    fetch: () => new Promise(() => {}), structuredClone });
+    fetch: async () => { if (!cold) return new Promise(() => {}); await new Promise(resolve => setTimeout(resolve, 20)); return { json: async () => JSON.parse(engines) }; },
+    structuredClone });
   vm.runInContext(fs.readFileSync(path.join(root, 'background.js'), 'utf8'), ctx);
-  vm.runInContext(`ENGINES = ${fs.readFileSync(path.join(root, 'engines.json'), 'utf8')}; settings.enabledEngines = ['google', 'youtube', 'github'];`, ctx);
+  if (!cold) vm.runInContext(`ENGINES = ${engines}; settings.enabledEngines = ['google', 'youtube', 'github'];`, ctx);
   return { ctx, calls, events, stored, run: code => vm.runInContext(code, ctx) };
 }
 
@@ -130,8 +134,8 @@ test('foreground results are activated after creation, without entering the back
 // `created` is what tabs.onCreated reports; `settled` is what the active-tab query finds just before focus would be
 // handed back. `link` sends the event browsers fire when a page opens the tab, before or after the tab is reported.
 // `commits` are the tab's first page loads; the default is the kind that sends a tab back.
-async function openFocusedTab(created, settled = created, { link, commits = [{ transitionType: 'link' }], firefox, setup } = {}) {
-  const bg = background({ firefox });
+async function openFocusedTab(created, settled = created, { link, commits = [{ transitionType: 'link' }], firefox, setup, sync } = {}) {
+  const bg = background({ firefox, sync });
   bg.run(`chrome.tabs.get = async () => (${JSON.stringify(settled)}); chrome.tabs.query = async () => [${JSON.stringify(settled)}];`);
   if (setup) bg.run(setup);
   const target = { tabId: created.id, sourceTabId: 1, url: 'https://example.org/next' };
@@ -237,11 +241,11 @@ test('a tab opened with Shift held follows the reversed setting even after Shift
   const release = `chrome.tabs.query = async () => { shiftHeld = false; return [{ id: 7, url: '${PAGE}' }]; };`;
   const tab = { id: 7, url: '', pendingUrl: PAGE, openerTabId: 1 };
   assert.deepEqual(await focusChanges(tab, { id: 7, url: PAGE }, { link: 'after', setup: `shiftHeld = true; ${release}` }), []);
-  assert.deepEqual(await focusChanges(tab, { id: 7, url: PAGE }, { link: 'after', setup: `settings.bgTabsEnabled = false; shiftHeld = true; ${release}` }), BACK_TO_READING);
+  assert.deepEqual(await focusChanges(tab, { id: 7, url: PAGE }, { link: 'after', sync: { bgTabsEnabled: false }, setup: `shiftHeld = true; ${release}` }), BACK_TO_READING);
 });
 test('a site rule still decides when the address arrives after the tab', async () => {
-  const setup = "settings.siteRules = [{ pattern: 'example.org', type: 'exact', action: 'fg' }]; compileRules();";
-  assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: PAGE }, { link: 'after', setup }), []);
+  const sync = { siteRules: [{ pattern: 'example.org', type: 'exact', action: 'fg' }] };
+  assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: PAGE }, { link: 'after', sync }), []);
 });
 test('an explicit foreground result keeps focus when the browser reports it as a new tab', async () => {
   const bg = background();
@@ -282,4 +286,69 @@ test('focus history stays separate for each browser window', () => {
   bg.events.removed(10);
   assert.equal(bg.run('lastActiveTabs.has(1)'), false);
   assert.equal(bg.run('lastActiveTabs.get(2)'), 20);
+});
+
+// The browser stops an idle background script and starts it again for the next click, with nothing loaded.
+const settle = () => new Promise(resolve => setTimeout(resolve, 200));
+const readingTab = { id: 1, index: 0, windowId: 1, url: 'https://example.org/docs', title: 'Example docs' };
+const urls = bg => bg.calls.filter(call => call.url).map(call => call.url);
+test('a right-click search that wakes the background script still opens', async () => {
+  const bg = background({ cold: true, sync: { enabledEngines: ['github'] } });
+  bg.events.contextClick({ menuItemId: 'search_github', selectionText: 'css grid' }, readingTab);
+  await settle();
+  assert.deepEqual(urls(bg), ['https://github.com/search?q=css%20grid']);
+});
+test('an address bar search that wakes the background script still opens', async () => {
+  const bg = background({ cold: true, sync: { enabledEngines: ['google', 'github'] } });
+  bg.events.omnibox('!gh css grid', 'newForegroundTab');
+  await settle();
+  assert.deepEqual(urls(bg), ['https://github.com/search?q=css%20grid']);
+});
+test('a Quick Menu search that wakes the background script still opens', async () => {
+  const bg = background({ cold: true });
+  const reply = await new Promise(resolve => bg.events.message({ type: 'quickMenuSearch', engineId: 'google', text: 'css grid' }, { tab: readingTab }, resolve));
+  assert.equal(reply.ok, true, reply.error);
+  assert.equal(urls(bg).length, 1);
+});
+test('a middle-clicked link that wakes the background script follows the saved setting', async () => {
+  const bg = background({ cold: true, sync: { bgTabsEnabled: false } });
+  bg.events.message({ type: 'openTab', url: 'https://example.org/next' }, { tab: readingTab }, () => {});
+  await settle();
+  assert.equal(bg.calls.filter(call => call.active === true).length, 1);
+});
+async function linkThatWakes({ sync, openerWindow = 1, firefox } = {}) {
+  const link = { id: 7, windowId: 1, active: true, openerTabId: 1, url: 'https://example.org/next' };
+  const bg = background({ cold: true, firefox, sync, tabs: {
+    async query() { return [link]; },
+    async get(id) { return id === 1 ? { ...readingTab, windowId: openerWindow } : link; },
+  } });
+  const waiting = {
+    created: { ...link, url: '' },
+    activated: { tabId: 7, windowId: 1 },
+    linkTarget: { tabId: 7, sourceTabId: 1 },
+    committed: { tabId: 7, frameId: 0, url: link.url, transitionType: 'link' },
+  };
+  // Firefox hands over the events that woke the script in the order it registers its listeners, not the order they happened.
+  const order = firefox ? Object.keys(bg.events).filter(name => name in waiting) : Object.keys(waiting);
+  for (const name of order) bg.events[name](waiting[name]);
+  await settle();
+  return bg.calls;
+}
+test('a link that wakes the background script still goes behind the reading tab', async () => {
+  assert.deepEqual(await linkThatWakes(), BACK_TO_READING);
+  assert.deepEqual(await linkThatWakes({ firefox: true }), BACK_TO_READING);
+});
+test('a link that wakes the background script follows the saved setting and site rules', async () => {
+  assert.deepEqual(await linkThatWakes({ sync: { bgTabsEnabled: false } }), []);
+  assert.deepEqual(await linkThatWakes({ sync: { siteRules: [{ pattern: 'example.org', type: 'exact', action: 'fg' }] } }), []);
+});
+test('a link that opens a new window never selects a tab in the old one', async () => {
+  assert.deepEqual(await linkThatWakes({ openerWindow: 2 }), []);
+});
+test('the badge keeps counting after the background script restarts', async () => {
+  const badge = [];
+  const bg = background({ cold: true, action: { async getBadgeText() { return '3'; }, async setBadgeText({ text }) { badge.push(text); } } });
+  bg.events.contextClick({ menuItemId: 'search_google', selectionText: 'css grid' }, readingTab);
+  await settle();
+  assert.equal(badge.at(-1), '4');
 });

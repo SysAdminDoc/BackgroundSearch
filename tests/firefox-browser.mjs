@@ -82,6 +82,17 @@ try {
   assert.ok(report.linkTabs.some(tab => tab.url === 'http://fixture.test/next'), 'The link did not open its tab');
   assert.equal(await selectedUrl(), 'http://fixture.test/', 'A link opened in its own tab took focus from the reading page');
   report.checks.push('A link that opens its own tab stays behind the reading page in Firefox');
+  // Stop the background page the way Firefox does when it has been idle.
+  await inChrome("w.gBrowser.removeTab(w.gBrowser.tabs.find(tab => tab.linkedBrowser.currentURI.spec === arguments[0]));", ['http://fixture.test/next']);
+  await delay(500);
+  await inChrome('WebExtensionPolicy.getByID(arguments[0]).extension.terminateBackground();', [report.extensionId]);
+  for (let i = 0; i < 50 && (await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId])) !== 'stopped'; i++) await delay(100);
+  assert.equal(await inChrome('return WebExtensionPolicy.getByID(arguments[0]).extension.backgroundState;', [report.extensionId]), 'stopped');
+  await driver.request('POST', `/element/${Object.values(link)[0]}/click`, {});
+  for (let i = 0; i < 50 && !(await inChrome('return w.gBrowser.tabs.some(tab => tab.linkedBrowser.currentURI.spec === arguments[0]);', ['http://fixture.test/next'])); i++) await delay(100);
+  for (let i = 0; i < 50 && await selectedUrl() !== 'http://fixture.test/'; i++) await delay(100);
+  assert.equal(await selectedUrl(), 'http://fixture.test/', 'A link that woke the background page took focus from the reading page');
+  report.checks.push('A link that wakes the stopped background page still stays behind the reading page in Firefox');
   // The same command the tab strip's + button and Ctrl+T run.
   await inChrome('if (w.BrowserCommands?.openTab) w.BrowserCommands.openTab(); else w.BrowserOpenTab();');
   await delay(1200);

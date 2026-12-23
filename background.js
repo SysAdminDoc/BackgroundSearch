@@ -58,6 +58,29 @@ const selfActivatedTabs = new Set();
 let shiftHeld = false;
 let bgTabCount = 0;
 
+// The browser stops an idle background script and starts it again for the next event, with nothing loaded.
+// Handlers wait for this before they use engines, settings or the badge count.
+let ready = null;
+function whenReady() {
+  ready ??= Promise.all([loadEngines(), readSettings(), readBadge()]).catch((error) => { ready = null; throw error; });
+  return ready;
+}
+
+async function loadEngines() {
+  if (ENGINES.length) return;
+  const resp = await fetch(api.runtime.getURL("engines.json"));
+  ENGINES = await resp.json();
+}
+
+async function readSettings() {
+  settings = await api.storage.sync.get(DEFAULTS);
+  compileRules();
+}
+
+async function readBadge() {
+  bgTabCount = Number(await api.action?.getBadgeText?.({})) || 0;
+}
+
 // â”€â”€ Badge â”€â”€
 
 function updateBadge() {
@@ -132,10 +155,6 @@ function isBrowserPage(url) {
   return typeof url === "string" && BROWSER_PAGE.test(url);
 }
 
-function shouldPushTabBack(url, shift) {
-  return !isBrowserPage(url) && shouldForceBackground(url, shift);
-}
-
 // How Chromium says a tab's first page was reached when the user opened the tab: the address bar, a bookmark,
 // or a tab that was reopened or duplicated. Links from other apps arrive as "start_page".
 const USER_LOADS = new Set(["typed", "generated", "keyword", "keyword_generated", "auto_bookmark", "reload"]);
@@ -155,6 +174,12 @@ function trackNewTab(tabId) {
   // A tab that isn't selected by then was opened in the background and is left alone.
   setTimeout(() => { if (!opened.activated) newTabs.delete(tabId); }, 500);
 }
+
+// Firefox reports a link's new tab as inactive here and selects it a moment later, so track it either way.
+// Keep this listener first: when an event wakes the script, Firefox replays them in the order they're registered.
+api.tabs.onCreated.addListener((tab) => {
+  if (!isBrowserPage(tab.pendingUrl || tab.url)) trackNewTab(tab.id);
+});
 
 api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId }) => {
   linkTabs.add(tabId);
@@ -182,20 +207,24 @@ api.tabs.onActivated.addListener(({ tabId, windowId }) => {
 
 // Decide whether a new tab that came to the front stays there.
 async function settleNewTab(tabId, windowId, opened, previous, shift) {
-  const [byUser] = await Promise.all([opened.byUser, new Promise((resolve) => setTimeout(resolve, 50))]);
+  const [byUser] = await Promise.all([opened.byUser, whenReady(), new Promise((resolve) => setTimeout(resolve, 50))]);
   newTabs.delete(tabId);
   const [active] = await api.tabs.query({ active: true, windowId });
   if (active?.id !== tabId) return;
+  // A script that just woke up doesn't know which tab was in front, but a link's tab names the one it came from.
+  if (previous === undefined || previous === tabId) previous = await openerInWindow(active, windowId);
   // The address is often missing when the tab is created; by now it has usually arrived.
-  const stays = byUser || previous === undefined || !shouldPushTabBack(active.pendingUrl || active.url, shift);
+  const url = active.pendingUrl || active.url;
+  const stays = byUser || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift);
   if (stays) lastActiveTabs.set(windowId, tabId);
   else await api.tabs.update(previous, { active: true });
 }
 
-// Firefox reports a link's new tab as inactive here and selects it a moment later, so track it either way.
-api.tabs.onCreated.addListener((tab) => {
-  if (shouldPushTabBack(tab.pendingUrl || tab.url)) trackNewTab(tab.id);
-});
+async function openerInWindow({ openerTabId }, windowId) {
+  if (openerTabId === undefined) return undefined;
+  const opener = await api.tabs.get(openerTabId);
+  return opener.windowId === windowId ? opener.id : undefined;
+}
 
 api.tabs.onRemoved.addListener((tabId) => {
   newTabs.delete(tabId);
@@ -405,6 +434,7 @@ async function createResultTab(options) {
 }
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
+  await whenReady();
   if (info.menuItemId === "bs_clipboard" && tab?.id) {
     try {
       const clipText = await readClipboardText(tab.id);
@@ -499,15 +529,18 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     shiftHeld = !!msg.shift;
   } else if (msg.type === "openTab") {
     if (!isWebUrl(msg.url)) return;
-    const bg = shouldForceBackground(msg.url);
-    const tab = sender.tab;
-    const opts = { url: msg.url, active: !bg };
-    if (bg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
-    if (tab) opts.openerTabId = tab.id;
-    createResultTab(opts).catch(error => console.error('Could not open link', error));
-    if (bg) { bgTabCount++; updateBadge(); }
+    whenReady().then(async () => {
+      const bg = shouldForceBackground(msg.url);
+      const tab = sender.tab;
+      const opts = { url: msg.url, active: !bg };
+      if (bg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
+      if (tab) opts.openerTabId = tab.id;
+      await createResultTab(opts);
+      if (bg) { bgTabCount++; updateBadge(); }
+    }).catch(error => console.error('Could not open link', error));
   } else if (msg.type === "quickMenuSearch" || msg.type === 'panelSearch') {
     (async () => {
+      await whenReady();
       await loadSettings();
       const engine = getAllEngines().find(e => e.id === msg.engineId && settings.enabledEngines.includes(e.id));
       if (!engine || typeof msg.text !== 'string' || !msg.text.trim()) throw new Error('Choose an enabled search engine.');
@@ -517,8 +550,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })().then(sendResponse).catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   } else if (msg.type === "resetBadge") {
-    bgTabCount = 0;
-    updateBadge();
+    whenReady().then(() => { bgTabCount = 0; updateBadge(); }).catch(() => {});
   }
 });
 
@@ -536,9 +568,7 @@ async function migrateSettings() {
 }
 
 async function loadSettings() {
-  const data = await api.storage.sync.get(DEFAULTS);
-  settings = data;
-  compileRules();
+  await readSettings();
   await buildContextMenus();
   await updateIcon();
 }
@@ -622,7 +652,8 @@ function parseBang(text) {
   return engine ? { engine, query } : null;
 }
 
-api.omnibox.onInputChanged.addListener((text, suggest) => {
+api.omnibox.onInputChanged.addListener(async (text, suggest) => {
+  await whenReady();
   const bang = parseBang(text);
   if (bang) {
     api.omnibox.setDefaultSuggestion({
@@ -638,6 +669,7 @@ api.omnibox.onInputChanged.addListener((text, suggest) => {
 });
 
 api.omnibox.onInputEntered.addListener(async (text, disposition) => {
+  await whenReady();
   const bang = parseBang(text.trim());
   const engine = bang ? bang.engine : getOmniboxEngine();
   const query = bang ? bang.query : text.trim();
@@ -661,8 +693,7 @@ api.omnibox.onInputEntered.addListener(async (text, disposition) => {
 // â”€â”€ Init â”€â”€
 
 async function init(doMigrate) {
-  const resp = await fetch(api.runtime.getURL("engines.json"));
-  ENGINES = await resp.json();
+  await loadEngines();
   if (doMigrate) await migrateSettings();
   try {
     const tabs = await api.tabs.query({ active: true });

@@ -4,13 +4,13 @@ The release is checked locally. It doesn't depend on a hosted build service.
 
 ## Package and runtime checks
 
-`node --test tests/runtime.test.cjs` exercises the shipped JavaScript, including short search aliases, URL encoding, POST templates, invalid configuration imports, tab targeting, which new tabs get sent to the background, and serialized usage writes. `python -B -m unittest discover -s tests -p test_build.py` checks both manifests, license and setup inclusion, deterministic ZIP bytes and refusal to clean an unexpected output path.
+`node --test tests/runtime.test.cjs` exercises the shipped JavaScript, including short search aliases, URL encoding, POST templates, invalid configuration imports, tab targeting, which new tabs get sent to the background, searches and links that wake a stopped background script, and serialized usage writes. `python -B -m unittest discover -s tests -p test_build.py` checks both manifests, license and setup inclusion, deterministic ZIP bytes and refusal to clean an unexpected output path.
 
 The secondary CRX is parsed after signing. Its RSA-SHA256 proof, embedded public-key identity, ZIP payload and forward-slash entry names must verify. This doesn't turn it into a Chrome Web Store package or a Mozilla-signed add-on.
 
 ## Installed Chromium checks
 
-Tested with Chromium 151.0.7922.34 in an owned headless profile, using the actual built Chrome extension. The checks exercise engine toggles, site rules, themes, a real Quick Menu click, foreground targeting, disabling middle-click capture on an already-open page, settings export and malformed import handling. A real click on a link that opens its own tab has to leave the reading page in front. A New Tab page, Settings, Extensions and a duplicated tab have to keep focus. The narrow side panel is exercised with search history, clearing and live engine changes.
+Tested with Chromium 151.0.7922.34 in an owned headless profile, using the actual built Chrome extension. The checks exercise engine toggles, site rules, themes, a real Quick Menu click, foreground targeting, disabling middle-click capture on an already-open page, settings export and malformed import handling. A real click on a link that opens its own tab has to leave the reading page in front. A New Tab page, Settings, Extensions and a duplicated tab have to keep focus. The narrow side panel is exercised with search history, clearing and live engine changes. The suite also stops the extension's worker, then clicks a link and a Quick Menu button to check that both still work when they wake it.
 
 The local fixture supplies demonstration text. A loopback proxy blocks outgoing provider traffic, and intercepted requests get a local response from the harness. Search destination URLs are checked through the browser's tab API. Live provider results and signed-in accounts weren't tested.
 
@@ -20,7 +20,7 @@ Run `npm ci`, `npx playwright install chromium`, `python -B build_extension.py`,
 
 Tested with Firefox 162.0 and Mozilla geckodriver in a separate headless profile. The actual Firefox package installs temporarily as `backgroundsearch@sysadmindoc.com`. Its popup loads all presets, saves settings, receives engine data from the background, opens an encoded search URL and rejects a disabled provider. The suite also clicks a link that opens a new tab, runs the command behind the + button, and opens Settings and Add-ons the way the menu does. The link's tab must stay behind the page. The New Tab, Settings and Add-ons pages must stay in front.
 
-It then reopens a closed tab, opens an address with the address bar's Alt+Enter handler and opens a page with the command behind a bookmark's Open in New Tab. Those three have to keep focus. A link handed over the way another app does it has to end up behind the page.
+It then reopens a closed tab, opens an address with the address bar's Alt+Enter handler and opens a page with the command behind a bookmark's Open in New Tab. Those three have to keep focus. A link handed over the way another app does it has to end up behind the page, and so does a link clicked while the background page is stopped.
 
 Run `npm run test:firefox` after installing Firefox and geckodriver. Set `FIREFOX_BINARY` or `GECKODRIVER_BINARY` if they aren't in the standard locations. This lane also blocks outside traffic and retains its review capture locally.
 
