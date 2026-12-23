@@ -21,6 +21,7 @@ function background({ firefox = false, cold = false, faster = 1, load = 20, sync
   const storage = area => ({
     async get(defaults) { return { ...(defaults || {}), ...structuredClone(stored[area]) }; },
     async set(data) { Object.assign(stored[area], structuredClone(data)); },
+    async remove(key) { delete stored[area][key]; },
   });
   const chrome = {
     runtime: { id: 'owned-test', getURL: name => `chrome-extension://owned-test/${name}`,
@@ -404,20 +405,53 @@ test('searches from a private window leave nothing behind', async () => {
     assert.equal(reply.isPrivate, incognito);
   }
 });
+async function sidePanel({ isPrivate = false, session = {} } = {}) {
+  const nodes = {}, local = {};
+  let changed;
+  const node = () => ({ children: [], on: {}, append() {}, appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; }, focus() { document.focused = this; } });
+  const document = { getElementById: id => nodes[id] ??= node(), createElement: node, documentElement: { dataset: {} } };
+  const chrome = { runtime: { getURL: name => name, async sendMessage() { return { ok: true, isPrivate }; } }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
+    sync: { async get() { return {}; } }, local: { async get(defaults) { return { ...defaults, ...local }; }, async set(data) { Object.assign(local, data); } },
+    session: { async get() { return structuredClone(session); }, async remove(key) { delete session[key]; } } } };
+  const ctx = vm.createContext({ chrome, document, console, URL, structuredClone, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
+  runScripts(ctx, 'store.js', 'sidepanel.js');
+  await settle();
+  return { nodes, local, session, focused: () => document.focused === nodes.query, run: code => vm.runInContext(code, ctx),
+    async receive(panelText) { session.panelText = panelText; changed({ panelText: { newValue: panelText } }, 'session'); await settle(); } };
+}
 test('the side panel keeps a private search out of its history', async () => {
   for (const isPrivate of [true, false]) {
-    const nodes = {}, local = {};
-    const node = () => ({ children: [], on: {}, append() {}, appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, addEventListener(name, fn) { this.on[name] = fn; } });
-    const document = { getElementById: id => nodes[id] ??= node(), createElement: node, documentElement: { dataset: {} } };
-    const chrome = { runtime: { getURL: name => name, async sendMessage() { return { ok: true, isPrivate }; } }, storage: { onChanged: { addListener() {} },
-      sync: { async get() { return {}; } }, local: { async get(defaults) { return { ...defaults, ...local }; }, async set(data) { Object.assign(local, data); } } } };
-    const ctx = vm.createContext({ chrome, document, console, URL, structuredClone, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
-    runScripts(ctx, 'store.js', 'sidepanel.js');
-    await settle();
-    await vm.runInContext(`doSearch('css grid', 'google')`, ctx);
-    assert.equal(nodes.searchStatus.textContent, 'Opened Google.');
-    assert.equal((local.searchHistory || []).length, isPrivate ? 0 : 1);
+    const panel = await sidePanel({ isPrivate });
+    await panel.run(`doSearch('css grid', 'google')`);
+    assert.equal(panel.nodes.searchStatus.textContent, 'Opened Google.');
+    assert.equal((panel.local.searchHistory || []).length, isPrivate ? 0 : 1);
   }
+});
+test('Edit and search opens the side panel with the text in its box', async () => {
+  for (const firefox of [false, true]) {
+    const opened = [], bg = background({ cold: true, firefox, sync: { enabledEngines: ['google'], searchAll: true, editSearch: true } });
+    const open = async where => { opened.push(plain(where ?? 'sidebar')); };
+    Object.assign(bg.ctx.chrome, firefox ? { sidebarAction: { open } } : { sidePanel: { open } });
+    await settle();
+    assert.deepEqual(plain(bg.menus.filter(item => item.contexts.includes('selection')).map(item => item.title || item.type)), ['BackgroundSearch "%s"', 'Edit and search', 'separator', 'Google']);
+    bg.events.contextClick({ menuItemId: 'bs_edit', selectionText: 'css grid ' }, readingTab);
+    assert.deepEqual(opened, [firefox ? 'sidebar' : { windowId: 1 }], 'the browser refuses once anything else has come first');
+    await settle();
+    const { panelText } = plain(bg.stored.session);
+    const late = await sidePanel({ session: { panelText } }), early = await sidePanel(), elsewhere = await sidePanel();
+    await early.receive(panelText);
+    await elsewhere.receive({ ...panelText, windowId: 2 });
+    for (const panel of [late, early]) assert.deepEqual([panel.nodes.query.value, panel.focused(), panel.session], ['css grid', true, {}]);
+    assert.deepEqual([elsewhere.nodes.query.value, elsewhere.focused()], [undefined, false]);
+  }
+});
+test('a side panel that does not open is reported and keeps no text', async () => {
+  const bg = background({ cold: true });
+  bg.ctx.console = { error() {} };
+  bg.ctx.chrome.sidePanel = { async open() { throw new Error('No'); } };
+  bg.events.contextClick({ menuItemId: 'bs_edit', selectionText: 'css grid' }, readingTab);
+  await settle();
+  assert.deepEqual(plain(bg.stored.session), { problem: "The side panel didn't open, so there was nowhere to edit the text." });
 });
 test('engine and group names show in menus the way they were typed', async () => {
   // What a browser draws for a title: the selected text for %s, and an access key for a single &.

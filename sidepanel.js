@@ -137,7 +137,19 @@ document.getElementById("clearHistory").addEventListener("click", async () => {
   renderHistory();
 });
 
+// "Edit and search" in the right-click menu leaves its text in memory for the panel in the same window.
+async function takeText() {
+  const [{ panelText }, { id }] = await Promise.all([api.storage.session.get('panelText'), api.windows.getCurrent()]);
+  if (!panelText || panelText.windowId !== id) return;
+  await api.storage.session.remove('panelText');
+  const query = document.getElementById('query');
+  query.value = panelText.text;
+  query.focus();
+}
+takeText();
+
 api.storage.onChanged.addListener((changes, area) => {
+  if (area === 'session' && changes.panelText?.newValue) takeText();
   if (area === 'sync') load().catch(error => { document.getElementById('searchStatus').textContent = error.message; });
 });
 load().catch(error => { document.getElementById('searchStatus').textContent = error.message; });

@@ -38,6 +38,7 @@ const DEFAULTS = {
   searchAll: false,
   groupResults: true,
   searchLines: false,
+  editSearch: false,
   tabPlacement: "next",
   omniboxEngineId: "",
   enabledEngines: ["google"],
@@ -371,6 +372,7 @@ async function buildContextMenus() {
   const newConfig = JSON.stringify({
     searchEnabled: settings.searchEnabled,
     searchAll: settings.searchAll,
+    editSearch: settings.editSearch,
     enabledIds: enabled.map((e) => e.id),
     enabledNames: enabled.map((e) => e.name),
     groups,
@@ -401,7 +403,7 @@ async function buildContextMenus() {
 
   const ctxs = ["selection", "link"];
 
-  if (enabled.length === 1) {
+  if (enabled.length === 1 && !settings.editSearch) {
     api.contextMenus.create({
       id: `search_${enabled[0].id}`,
       title: `Search ${menuName(enabled[0].name)} for "%s"`,
@@ -416,13 +418,19 @@ async function buildContextMenus() {
     contexts: ctxs,
   });
 
-  if (settings.searchAll) {
+  const searchAll = settings.searchAll && enabled.length > 1;
+  if (searchAll) {
     api.contextMenus.create({
       id: "search_all",
       parentId: "bs_parent",
       title: `Search all ${enabled.length} engines`,
       contexts: ctxs,
     });
+  }
+  if (settings.editSearch) {
+    api.contextMenus.create({ id: "bs_edit", parentId: "bs_parent", title: "Edit and search", contexts: ctxs });
+  }
+  if (searchAll || settings.editSearch) {
     api.contextMenus.create({
       id: "bs_sep",
       parentId: "bs_parent",
@@ -565,7 +573,22 @@ async function createResultTab(options) {
   return created;
 }
 
-api.contextMenus.onClicked.addListener((info, tab) => onMenuClick(info, tab).catch(reportFailure));
+api.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "bs_edit") editInPanel(info.selectionText || info.linkUrl || "", tab);
+  else onMenuClick(info, tab).catch(reportFailure);
+});
+
+// The browser opens the panel only as the direct answer to a click, so nothing may come before that.
+async function editInPanel(text, tab) {
+  try {
+    const opened = api.sidebarAction ? api.sidebarAction.open() : api.sidePanel.open({ windowId: tab.windowId });
+    await Promise.all([opened, api.storage.session.set({ panelText: { text: text.trim(), windowId: tab.windowId } })]);
+  } catch (error) {
+    console.error("The side panel did not open", error);
+    await api.storage.session.remove("panelText");
+    await showProblem("The side panel didn't open, so there was nowhere to edit the text.");
+  }
+}
 
 async function onMenuClick(info, tab) {
   await whenReady();

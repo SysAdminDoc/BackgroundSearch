@@ -13,7 +13,7 @@
 <ul>
 <li><strong>Browser sync storage:</strong> feature settings, enabled and custom engines, site rules, groups, theme and result-tab preferences. If you enable browser sync, your browser's provider can sync those settings to your other devices. Custom engine URLs and site-rule patterns are part of those settings.</li>
 <li><strong>Local extension storage:</strong> engine-use timestamps and up to 50 recent side-panel searches, including the query, engine name and time. These aren't copied into the settings export or sync storage. Old usage timestamps are pruned whenever a new search is recorded, and the popup shows only the past seven days. Searches made from a private window are left out of both.</li>
-<li>The toolbar counter and short-lived tab state are kept in memory and can reset when the extension's background process restarts. If a search can't open, a short note saying why is kept in memory until you open the popup or close the browser. It doesn't include what you searched for.</li>
+<li>The toolbar counter and short-lived tab state are kept in memory and can reset when the extension's background process restarts. If a search can't open, a short note saying why is kept in memory until you open the popup or close the browser. It doesn't include what you searched for. Text you send to the side panel with <strong>Edit and search</strong> also waits in memory until the panel picks it up.</li>
 <li>An exported configuration is a JSON file wherever you choose to save it. Treat private engine URLs and hostname rules in that file as private information.</li>
 </ul>
 <h2>What leaves your browser</h2>

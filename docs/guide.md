@@ -14,6 +14,8 @@ Quick Menu displays at most 12 enabled engines. It opens for text you select wit
 
 Got a list of names or part numbers? Turn on **Search Each Selected Line** in the same place. Select 2 to 10 lines, pick one engine, and each line gets its own search. If you select more, the first 10 open and the toolbar button tells you so. Search All still looks up the whole selection as one search.
 
+To add or change a word first, turn on **Edit Before Searching**. The right-click menu gets an **Edit and search** item that opens the side panel with your text in the box. Change it and press Enter.
+
 ## Page-aware and POST engines
 
 Use **Add custom engine** and give it a name and an HTTP or HTTPS URL containing `%s`. Prefer HTTPS for remote providers. The optional request-method selector supports POST, with a default form body of `q=%s`.
