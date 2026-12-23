@@ -502,7 +502,7 @@ function sanitizeImport(imported) {
   }
   for (const rule of clean.siteRules || []) {
     if (!rule || typeof rule.pattern !== 'string' || rule.pattern.length > 256
-      || !['glob', 'exact', 'regex'].includes(rule.type) || !['fg', 'bg', 'default'].includes(rule.action)) throw new Error('Invalid site rule.');
+      || ![undefined, true, false].includes(rule.from) || !['glob', 'exact', 'regex'].includes(rule.type) || !['fg', 'bg', 'default'].includes(rule.action)) throw new Error('Invalid site rule.');
     if (rule.type === 'regex') new RegExp(rule.pattern);
   }
   if ((clean.engineGroups || []).some(group => !group || typeof group.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(group.id) || typeof group.name !== 'string')) throw new Error('Invalid group.');
@@ -733,6 +733,9 @@ function renderSiteRules() {
     pattern.className = "rule-pattern";
     pattern.title = rule.pattern;
     pattern.textContent = rule.pattern;
+    const from = document.createElement("span");
+    from.className = "rule-type-badge";
+    from.textContent = "from";
     const type = document.createElement("span");
     type.className = "rule-type-badge";
     type.textContent = rule.type;
@@ -744,7 +747,7 @@ function renderSiteRules() {
     deleteBtn.title = "Remove rule";
     deleteBtn.setAttribute("aria-label", "Remove rule");
     deleteBtn.textContent = "x";
-    row.append(pattern, type, action, deleteBtn);
+    row.append(pattern, ...(rule.from ? [from] : []), type, action, deleteBtn);
     const idx = i;
     deleteBtn.addEventListener("click", () => deleteSiteRule(idx));
     list.appendChild(row);
@@ -789,6 +792,7 @@ async function addSiteRule() {
     pattern,
     type: typeSelect.value,
     action: actionSelect.value,
+    ...(document.getElementById("newRuleFrom").value && { from: true }),
   });
   if (!(await save())) return;
   patternInput.value = "";
@@ -907,7 +911,7 @@ async function pickFile(add) {
 // Adds the engines, groups and rules that aren't here yet. Where both have one, the user's own stays as it is.
 function addImported(imported) {
   const isNew = (list, key) => { const have = new Set(list.map(key)); return (item) => !have.has(key(item)); };
-  const byId = ({ id }) => id, byPattern = ({ pattern, type }) => `${type} ${pattern}`;
+  const byId = ({ id }) => id, byPattern = ({ pattern, type, from }) => `${from ? "from " : ""}${type} ${pattern}`;
   const engines = (imported.customEngines || []).filter(isNew(settings.customEngines, byId));
   const groups = (imported.engineGroups || []).filter(isNew(settings.engineGroups, byId));
   const rules = (imported.siteRules || []).filter(isNew(settings.siteRules, byPattern));

@@ -1024,6 +1024,46 @@ test('a site rule still decides when the address arrives after the tab', async (
   const sync = { siteRules: [{ pattern: 'example.org', type: 'exact', action: 'fg' }] };
   assert.deepEqual(await focusChanges({ id: 7, url: '' }, { id: 7, url: PAGE }, { link: 'after', sync }), []);
 });
+test('a rule set to "From this site" goes by the page that opens the tab', async () => {
+  const from = (pattern, action) => ({ pattern, type: 'glob', action, from: true });
+  const tab = { id: 7, url: '', pendingUrl: PAGE }, loaded = { id: 7, url: PAGE }, reading = 'https://reader.example/feed';
+  for (const [siteRules, options, expected] of [
+    [[from('reader.example', 'fg')], {}, []],
+    [[from('reader.example', 'bg')], { off: true }, BACK_TO_READING],
+    [[from('example.org', 'fg')], {}, BACK_TO_READING],
+    [[{ ...from('reader.example', 'fg'), from: false }], {}, BACK_TO_READING],
+    [[from('reader.example', 'bg'), ...RULE('fg').siteRules], {}, BACK_TO_READING],
+    [[...RULE('fg').siteRules, from('reader.example', 'bg')], {}, []],
+    [[from('*', 'fg')], { commits: [{ transitionType: 'start_page' }], outside: true }, BACK_TO_READING],
+  ]) {
+    const { off, outside, ...rest } = options;
+    for (const firefox of outside ? [false] : [false, true]) {
+      const changes = await focusChanges(outside ? { ...tab, openerTabId: 1 } : tab, loaded, { link: outside ? undefined : firefox ? 'before' : 'after', firefox, reading, sync: { siteRules, bgTabsEnabled: !off }, ...rest });
+      assert.deepEqual(changes, expected, JSON.stringify([siteRules, options, firefox]));
+    }
+  }
+});
+test('middle-click capture follows a rule for the page the link is on', async () => {
+  for (const [host, active] of [['reader.example', true], ['other.example', false]]) {
+    const bg = background({ cold: true, sync: { siteRules: [{ pattern: 'reader.example', type: 'exact', action: 'fg', from: true }] } });
+    bg.events.message({ type: 'openTab', url: PAGE }, { tab: { id: 1, index: 0, windowId: 1, url: `https://${host}/feed` } }, () => {});
+    await settle();
+    assert.equal(bg.calls.some(call => call.active === true), active);
+  }
+});
+test('a rule can be added for the site that opens the tabs, and shows as one', async () => {
+  const page = await settingsPage({ siteRules: [{ pattern: 'a.example', type: 'glob', action: 'fg' }] });
+  const add = async from => {
+    for (const [id, value] of [['newRulePattern', 'a.example'], ['newRuleType', 'glob'], ['newRuleFrom', from], ['newRuleAction', 'bg']]) page.run(`document.getElementById('${id}').value = '${value}'`);
+    await page.click(page.nodes.addSiteRuleBtn);
+  };
+  await add('from');
+  await add('');
+  assert.deepEqual(page.saved().siteRules.slice(1), [{ pattern: 'a.example', type: 'glob', action: 'bg', from: true }, { pattern: 'a.example', type: 'glob', action: 'bg' }]);
+  assert.deepEqual(page.nodes.siteRuleList.children.map(row => row.children.map(cell => cell.textContent)),
+    [['a.example', 'glob', 'FG', 'x'], ['a.example', 'from', 'glob', 'BG', 'x'], ['a.example', 'glob', 'BG', 'x']]);
+  assert.throws(() => popup()(`sanitizeImport({ siteRules: [{ pattern: 'a.example', type: 'glob', action: 'bg', from: 'reader.example' }] })`), /Invalid site rule/);
+});
 test('a site rule can be set from the menu of a tab', async () => {
   const wildcard = { pattern: '*.example', type: 'glob', action: 'bg' };
   const bg = background({ sync: { siteRules: [wildcard, { pattern: 'News.example', type: 'exact', action: 'default' }] } });

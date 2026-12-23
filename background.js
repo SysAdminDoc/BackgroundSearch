@@ -57,7 +57,7 @@ let settings = { ...DEFAULTS };
 const lastActiveTabs = new Map();
 // New tabs that may have to go behind the previous one, until it's known who opened them.
 const newTabs = new Map();
-// Tabs a page opened. Firefox can report this before the tab itself.
+// Tabs a page opened: the address, and the tab that page is in. Firefox can report this before the new tab itself.
 const linkTabs = new Map();
 // Tabs this extension is bringing to the front on purpose (foreground engines).
 const selfActivatedTabs = new Set();
@@ -144,7 +144,7 @@ function compileRules() {
     } else if (rule.type === "regex") {
       try { const re = new RegExp(rule.pattern, "i"); matches = (host) => re.test(host); } catch {}
     }
-    return { matches, action: rule.action };
+    return { matches, action: rule.action, from: rule.from };
   }).filter((r) => r.matches);
 }
 
@@ -162,20 +162,24 @@ function matchesGlob(pattern, host) {
   return p === pattern.length;
 }
 
-function matchSiteRule(url) {
-  if (!url) return null;
-  let hostname;
-  try { hostname = new URL(url).hostname; } catch { return null; }
-  for (const { matches, action } of compiledRules) {
-    if (matches(hostname)) return action;
+function hostOf(url) {
+  try { return new URL(url).hostname; } catch { return null; }
+}
+
+// Most rules look at where a tab is going. One set to "From this site" looks at the page that opened it.
+function matchSiteRule(url, openedBy) {
+  const target = hostOf(url), source = hostOf(openedBy);
+  for (const { matches, action, from } of compiledRules) {
+    const host = from ? source : target;
+    if (host !== null && matches(host)) return action;
   }
   return null;
 }
 
 // Background Tab Logic
 
-function shouldForceBackground(url, shift = shiftHeld) {
-  const ruleAction = matchSiteRule(url);
+function shouldForceBackground(url, shift = shiftHeld, openedBy) {
+  const ruleAction = matchSiteRule(url, openedBy);
   if (ruleAction === "fg") return false;  // always foreground for this site
   if (ruleAction === "bg") return true;   // always background for this site
   // "default" or no match: use global toggle + shift modifier
@@ -209,10 +213,16 @@ function trackNewTab(tabId, opener) {
   opened.byUser = new Promise((resolve) => { opened.settle = resolve; });
   opened.address = new Promise((resolve) => { opened.arrive = resolve; });
   newTabs.set(tabId, opened);
-  if (linkTabs.has(tabId)) opened.settle(false);
-  noteAddress(tabId, linkTabs.get(tabId));
+  if (linkTabs.has(tabId)) noteLink(tabId);
   // A tab that isn't selected by then was opened in the background and is left alone.
   setTimeout(() => { if (!opened.activated) newTabs.delete(tabId); }, 500);
+}
+
+function noteLink(tabId) {
+  const { url, sourceTabId } = linkTabs.get(tabId), opened = newTabs.get(tabId);
+  if (opened) opened.source = sourceTabId;
+  opened?.settle(false);
+  noteAddress(tabId, url);
 }
 
 // Where a new tab is headed. The tab itself can say about:blank for a while, and site rules need the address.
@@ -228,11 +238,10 @@ api.tabs.onCreated.addListener((tab) => {
   if (!isBrowserPage(tab.pendingUrl || tab.url)) trackNewTab(tab.id, tab.openerTabId);
 });
 
-api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, url }) => {
-  linkTabs.set(tabId, url);
+api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, url, sourceTabId }) => {
+  linkTabs.set(tabId, { url, sourceTabId });
   setTimeout(() => linkTabs.delete(tabId), 500);
-  newTabs.get(tabId)?.settle(false);
-  noteAddress(tabId, url);
+  noteLink(tabId);
 });
 
 api.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
@@ -298,7 +307,9 @@ async function placeNewTab(tabId, windowId, opened, shift, byUser, address) {
   const previous = lastActiveTabs.get(windowId) ?? ((await getTab(opened.under))?.windowId === windowId ? opened.under : undefined);
   const shown = tab.pendingUrl || tab.url;
   const url = shown && shown !== "about:blank" ? shown : address || shown;
-  const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift)
+  // Another app's link names a tab as well, but no page opened that one.
+  const openedBy = !opened.fromOutside && compiledRules.some((rule) => rule.from) ? await getTab(opened.source ?? opened.opener) : null;
+  const stays = byUser || opened.kept || previous === undefined || isBrowserPage(url) || !shouldForceBackground(url, shift, openedBy?.url)
     || (!opened.fromOutside && await isPickedFromList(opened.opener ?? previous));
   if (newTabs.get(tabId) !== opened) return; // The user closed or left it in the meantime.
   if (stays) {
@@ -602,7 +613,7 @@ async function setSiteRule(tab, action) {
   const pattern = new URL(tab.url).hostname;
   try {
     const { siteRules } = await readSynced(api.storage.sync, { siteRules: [] });
-    const others = siteRules.filter((rule) => rule.type !== "exact" || rule.pattern.toLowerCase() !== pattern);
+    const others = siteRules.filter((rule) => rule.from || rule.type !== "exact" || rule.pattern.toLowerCase() !== pattern);
     // The first rule that fits a site decides, so this one goes above any wildcard.
     await writeSynced(api.storage.sync, { siteRules: [{ pattern, type: "exact", action }, ...others] });
   } catch (error) {
@@ -717,8 +728,8 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!isWebUrl(msg.url)) return;
     const shift = shiftHeld;
     whenReady().then(async () => {
-      const bg = shouldForceBackground(msg.url, shift);
       const tab = sender.tab;
+      const bg = shouldForceBackground(msg.url, shift, tab?.url);
       const opts = { url: msg.url, active: !bg };
       if (bg && tab) opts.index = resultIndex(tab);
       if (tab) opts.openerTabId = tab.id;

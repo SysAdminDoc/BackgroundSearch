@@ -835,6 +835,10 @@
         </select>
       </div>
       <div style="display:flex;gap:4px;width:100%">
+        <select id="newRuleFrom" aria-label="Which tabs the rule is for" class="group-select" style="max-width:none">
+          <option value="">To this site</option>
+          <option value="from">From this site</option>
+        </select>
         <select id="newRuleAction" aria-label="Site tab behavior" class="group-select" style="max-width:none;flex:1">
           <option value="fg">Always Foreground</option>
           <option value="bg">Always Background</option>
@@ -843,7 +847,7 @@
         <button class="btn-primary" id="addSiteRuleBtn" style="padding:5px 10px;font-size:11px">Add</button>
       </div>
     </div>
-    <div class="hint-text">Override force-background behavior for specific sites. Glob patterns: * matches any characters, ? matches one character.</div>
+    <div class="hint-text">Override force-background behavior for tabs going to a site, or for tabs a site opens. Glob patterns: * matches any characters, ? matches one character.</div>
   </div>
 
   <div class="section">

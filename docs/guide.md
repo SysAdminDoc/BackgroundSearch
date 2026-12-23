@@ -35,7 +35,7 @@ OpenSearch import supports HTTP(S) descriptors with a GET `Url` of type `text/ht
 
 ## Tab rules
 
-Rules match the destination hostname. `example.org` matches exactly. `*.example.org` matches subdomains but not the bare domain. A wildcard `*` matches any number of characters and `?` matches one. Regex rules are limited to 256 characters, so keep them to simple anchored expressions.
+A rule set to **To this site** matches the hostname a tab is going to. **From this site** matches the page that opens the tab instead, so links from your feed reader can stay behind wherever they lead. `example.org` matches exactly. `*.example.org` matches subdomains but not the bare domain. A wildcard `*` matches any number of characters and `?` matches one. Regex rules are limited to 256 characters, so keep them to simple anchored expressions.
 
 The quickest way to add a rule is to right-click a tab and choose **Always open this site in front** or **Always open this site in back**. That saves an exact rule for the tab's site, above your other rules. Choosing the other one later replaces it. Chrome has this menu from version 150.
 
