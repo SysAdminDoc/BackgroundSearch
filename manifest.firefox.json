@@ -20,9 +20,9 @@
     "tabGroups",
     "contextMenus",
     "storage",
-    "clipboardRead",
     "scripting"
   ],
+  "optional_permissions": ["clipboardRead"],
   "background": {
     "scripts": ["store.js", "background.js"]
   },

@@ -12,7 +12,7 @@ function runScripts(ctx, ...names) {
 // `cold` starts the script the way the browser wakes it for an event: engines and settings still have to be read.
 // `faster` divides the script's own waits, for the ones that are too long to sit through. `load` is how long the engine
 // file takes to read.
-function background({ firefox = false, cold = false, faster = 1, load = 20, sync = {}, tabs = {}, action = {} } = {}) {
+function background({ firefox = false, cold = false, faster = 1, load = 20, sync = {}, tabs = {}, action = {}, granted = ['clipboardRead'] } = {}) {
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
   const calls = [], menus = [];
@@ -37,6 +37,7 @@ function background({ firefox = false, cold = false, faster = 1, load = 20, sync
     webNavigation: { onCreatedNavigationTarget: event('linkTarget'), onBeforeNavigate: event('navigating'), onCommitted: event('committed') },
     windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
     action, contextMenus: { onClicked: event('contextClick'), async removeAll() { menus.length = 0; }, create(opts) { menus.push(opts); } },
+    permissions: { onAdded: event('granted'), onRemoved: event('revoked'), async contains({ permissions }) { return permissions.every(name => granted.includes(name)); } },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
     storage: { sync: storage('sync'), local: storage('local'), session: storage('session'), onChanged: event('storage') },
   };
@@ -576,16 +577,16 @@ test('POST navigation expands query and page fields without executing non-web UR
 });
 
 function popup() {
-  const node = { addEventListener() {} };
-  const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
+  const node = { addEventListener() {}, addListener() {} };
+  const ctx = vm.createContext({ chrome: { permissions: { onAdded: node, onRemoved: node }, runtime: { getURL: name => name }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
     document: { getElementById() { return node; }, querySelectorAll() { return []; } },
     fetch: () => new Promise(() => {}) });
   runScripts(ctx, 'store.js', 'popup.js');
   return code => vm.runInContext(code, ctx);
 }
 // The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
-async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
-  const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [];
+async function settingsPage(stored, { firefox, tab, hash = '', answer = true } = {}) {
+  const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [], granted = new Set(), access = [];
   let changed;
   const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
     append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); }, focus() { document.focused = this; },
@@ -593,7 +594,9 @@ async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
     replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
-  const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }), async openOptionsPage() { did.push('settings tab'); } },
+  const grant = change => async ({ permissions: [name] }) => { did.push(`${change} ${name}`); if (answer instanceof Error) throw answer; if (answer) { granted[change](name); for (const fn of access) fn(); } return answer; };
+  const chrome = { permissions: { onAdded: { addListener(fn) { access.push(fn); } }, onRemoved: { addListener(fn) { access.push(fn); } }, request: grant('add'), remove: grant('delete'), async contains({ permissions: [name] }) { return granted.has(name); } },
+    runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }), async openOptionsPage() { did.push('settings tab'); } },
     windows: { async getCurrent() { return { id: 7 }; } }, ...(firefox ? { sidebarAction: { async open() { did.push('sidebar'); } } } : { sidePanel: { async open(where) { did.push(plain(where)); } } }),
     tabs: { async create({ url }) { did.push(url); }, async getCurrent() { return tab && { id: 1 }; } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
     sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
@@ -716,6 +719,33 @@ test('engines can be moved without dragging, and the pressed button keeps focus'
   assert.equal(page.nodes.engineMoved.textContent, 'Kagi is now 1 of 2');
   await page.click(page.nodes.filterInput, 'input', { target: { value: 'kag' } });
   assert.equal(button('custom_1', 1), undefined, 'a filtered list has no order to change');
+});
+test('the clipboard item is in the menu only while the browser allows it', async () => {
+  const granted = [], bg = background({ granted, sync: { enabledEngines: ['google'] } });
+  const offered = () => bg.menus.some(item => item.id === 'bs_clipboard');
+  await bg.run('loadSettings()');
+  assert.equal(offered(), false);
+  granted.push('clipboardRead');
+  bg.events.granted({ permissions: granted });
+  await settle();
+  assert.equal(offered(), true);
+  granted.pop();
+  bg.events.revoked({ permissions: ['clipboardRead'] });
+  await settle();
+  assert.equal(offered(), false);
+});
+test('the clipboard switch asks the browser and shows what it answered', async () => {
+  for (const [answer, on] of [[true, true], [false, false], [new Error('No answer'), false]]) {
+    const page = await settingsPage({}, { answer }), box = page.nodes.clipboardSearch;
+    if (answer instanceof Error) page.run('console = { error() {} }');
+    const flip = async checked => { box.checked = checked; await page.click(box, 'change', { target: box }); };
+    assert.equal(box.checked, false);
+    await flip(true);
+    assert.deepEqual([box.checked, page.did], [on, ['add clipboardRead']]);
+    if (on) await flip(false);
+    assert.equal(box.checked, false);
+    if (answer instanceof Error) assert.match(page.toast(), /didn't change/);
+  }
 });
 test('the address-bar engine can be chosen from the enabled ones', async () => {
   const page = await settingsPage({ customEngines: MY_SETTINGS.customEngines, enabledEngines: ['google', 'custom_1'] }), choice = () => page.nodes.omniboxEngine;

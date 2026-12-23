@@ -93,7 +93,7 @@ Settings use browser sync storage. If browser sync is enabled, its provider may 
 
 Engine icons come with the extension, so no website is asked for them. Custom templates can send the current page URL, title or hostname to your chosen provider.
 
-The extension requests tab access for tab placement and page templates, navigation events to tell a link's tab from one you opened yourself, page access for selection and modifier handling, and clipboard-read access for the explicit **Search clipboard text** action. Clipboard access can be blocked by page or browser restrictions. It isn't read automatically. [Full privacy details](docs/privacy.md) and [feature limits](docs/guide.md#feature-limits) cover the rest.
+The extension requests tab access for tab placement and page templates, navigation events to tell a link's tab from one you opened yourself, and page access for selection and modifier handling. It asks for clipboard access only if you turn on **Search Clipboard Text**, and it never reads the clipboard by itself. [Full privacy details](docs/privacy.md) and [feature limits](docs/guide.md#feature-limits) cover the rest.
 
 ## Build and check locally
 

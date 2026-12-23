@@ -117,6 +117,9 @@ function callOptional(target, method, args) {
   } catch {}
 }
 
+// The user grants this with a switch in the settings, and can take it back there or in the browser's own settings.
+const CLIPBOARD = { permissions: ["clipboardRead"] };
+
 async function readClipboardText(tabId) {
   // Chrome drops errors from injected code, so the page has to report back whether the text could be read.
   const [{ result }] = await api.scripting.executeScript({
@@ -378,12 +381,14 @@ async function buildContextMenus() {
     : [];
   const groupMap = settings.engineGroupMap || {};
   const groups = settings.engineGroups || [];
+  const clipboard = await api.permissions.contains(CLIPBOARD);
 
   // Build a config snapshot to detect whether anything actually changed
   const newConfig = JSON.stringify({
     searchEnabled: settings.searchEnabled,
     searchAll: settings.searchAll,
     editSearch: settings.editSearch,
+    clipboard,
     enabledIds: enabled.map((e) => e.id),
     enabledNames: enabled.map((e) => e.name),
     groups,
@@ -410,11 +415,7 @@ async function buildContextMenus() {
     }
   }
 
-  api.contextMenus.create({
-    id: "bs_clipboard",
-    title: "Search clipboard text",
-    contexts: ["page"],
-  });
+  if (clipboard) api.contextMenus.create({ id: "bs_clipboard", title: "Search clipboard text", contexts: ["page"] });
 
   if (enabled.length === 0) return;
 
@@ -784,6 +785,10 @@ function loadSettings() {
 api.storage.onChanged.addListener((changes, area) => {
   if (area === "sync") loadSettings().catch(error => console.error('Could not load the new settings', error));
 });
+
+for (const event of [api.permissions.onAdded, api.permissions.onRemoved]) {
+  event.addListener(() => loadSettings().catch(error => console.error('Could not update the menus', error)));
+}
 
 // Icon Drawing
 

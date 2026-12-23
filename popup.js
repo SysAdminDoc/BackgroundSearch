@@ -45,6 +45,7 @@ async function load() {
 
   settings = await readSynced(api.storage.sync, DEFAULTS);
   showSettings();
+  await showClipboard();
 }
 
 function showSettings() {
@@ -429,6 +430,26 @@ document.getElementById("searchLines").addEventListener("change", async (e) => {
 document.getElementById("editSearch").addEventListener("change", async (e) => {
   settings.editSearch = e.target.checked;
   if (!(await save())) return;
+});
+
+// The switch is the browser's permission itself, so there's nothing to save or sync. The browser asks the user only in
+// direct answer to a click, and some close the popup to do it. The background script adds the menu item either way.
+const CLIPBOARD = { permissions: ["clipboardRead"] };
+
+async function showClipboard() {
+  document.getElementById("clipboardSearch").checked = await api.permissions.contains(CLIPBOARD);
+}
+api.permissions.onAdded.addListener(showClipboard);
+api.permissions.onRemoved.addListener(showClipboard);
+
+document.getElementById("clipboardSearch").addEventListener("change", async (e) => {
+  try {
+    await (e.target.checked ? api.permissions.request(CLIPBOARD) : api.permissions.remove(CLIPBOARD));
+  } catch (error) {
+    console.error("Clipboard access did not change", error);
+    showToast("Clipboard access didn't change. Try the switch in the browser's own page for this extension.", true);
+  }
+  await showClipboard();
 });
 
 document.getElementById("middleClickCapture").addEventListener("change", async (e) => {

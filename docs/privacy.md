@@ -25,13 +25,13 @@ When you install it, Firefox lists the kinds of data an extension sends anywhere
 
 ## Clipboard and page access
 
-Clipboard text is requested only after you choose **Search clipboard text**. That text becomes a query sent to the selected engine. It isn't polled or read in the background. Your browser or the active page can block access.
+The extension has no access to the clipboard until you turn on **Search Clipboard Text** in its settings and your browser asks you to allow it. Turning it off takes the access away again. Clipboard text is requested only after you choose **Search clipboard text**. That text becomes a query sent to the selected engine. It isn't polled or read in the background. Your browser or the active page can block access.
 
 Content scripts observe text selection, Shift state and optional middle-click links on pages where you allow them. Tab access lets the extension read the current tab's URL and title and manage tab placement. It doesn't have the browser-history API permission and doesn't export your browsing history.
 
 ## Permissions
 
-**tabs** and **activeTab** support tab management and page-aware search. **webNavigation** tells the extension how a new tab was opened and which address it's headed for, so a link's tab can go to the background, your site rules apply, and a tab you opened yourself stays in front. Nothing from it is saved or sent. Chrome shows no extra prompt for it. Firefox lists it as "Access browser activity during navigation". **contextMenus** adds right-click actions. **storage** saves your settings and the local data described above. **clipboardRead** and **scripting** support the explicit clipboard action. **tabGroups** names the group Search All puts its results in, and neither browser shows a prompt for it. Chrome also uses **sidePanel** for the panel. Firefox needs no permission for its sidebar.
+**tabs** and **activeTab** support tab management and page-aware search. **webNavigation** tells the extension how a new tab was opened and which address it's headed for, so a link's tab can go to the background, your site rules apply, and a tab you opened yourself stays in front. Nothing from it is saved or sent. Chrome shows no extra prompt for it. Firefox lists it as "Access browser activity during navigation". **contextMenus** adds right-click actions. **storage** saves your settings and the local data described above. **scripting** reads your selection when each selected line gets its own search, and the clipboard when you ask for that. **clipboardRead** isn't granted at install. The browser asks for it when you turn on clipboard search. **tabGroups** names the group Search All puts its results in, and neither browser shows a prompt for it. Chrome also uses **sidePanel** for the panel. Firefox needs no permission for its sidebar.
 
 ## Clear or remove data
 

@@ -55,7 +55,7 @@ Some pages open a blank tab and fill in the address a moment later. If you have 
 
 - Browser settings pages and extension stores restrict page scripts. Grant the extension access to the normal sites where you need selection and tab handling. Reload pages after an extension update.
 - Search-provider results, accounts and paid access depend on the provider. Presets don't provide subscriptions or bypass restrictions.
-- Clipboard search requires permission and a page where the browser permits clipboard access. It reads only after you request it. Pages served over plain HTTP don't allow it at all. If a clipboard or image search can't open, the toolbar icon shows an exclamation mark and the popup says why.
+- Clipboard search is off until you turn on **Search Clipboard Text** under **Tab behavior, appearance and site rules**. The browser asks for your permission then, on each computer separately. After that, right-click an empty part of a page to find it. It reads only after you request it, and the page has to allow it. Pages served over plain HTTP don't allow it at all. If a clipboard or image search can't open, the toolbar icon shows an exclamation mark and the popup says why.
 - Reverse-image search sends a publicly reachable image URL. An image built into the page itself has no address to send. A provider usually can't fetch an image behind your login or a local file URL either.
 - In Firefox, Import in the popup opens the settings in a tab first, because Firefox closes the popup when a file window opens.
 - Firefox uses an unsigned temporary installation. No permanent signed Firefox package is included.

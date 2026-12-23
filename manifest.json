@@ -12,10 +12,10 @@
     "tabGroups",
     "contextMenus",
     "storage",
-    "clipboardRead",
     "scripting",
     "sidePanel"
   ],
+  "optional_permissions": ["clipboardRead"],
   "background": {
     "service_worker": "background.js"
   },
