@@ -639,9 +639,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .then(sendResponse).catch(() => sendResponse([]));
     return true;
   }
-  if (msg.type === "settingsChanged") {
-    loadSettings();
-  } else if (msg.type === "modifierState") {
+  if (msg.type === "modifierState") {
     shiftHeld = !!msg.shift;
   } else if (msg.type === "openTab") {
     if (!isWebUrl(msg.url)) return;
@@ -684,11 +682,21 @@ async function migrateSettings() {
   await api.storage.sync.set(merged);
 }
 
-async function loadSettings() {
-  await readSettings();
-  await buildContextMenus();
-  await updateIcon();
+// Runs one at a time. Two at once would mix their menus.
+let loading = Promise.resolve();
+function loadSettings() {
+  loading = loading.catch(() => {}).then(async () => {
+    await readSettings();
+    await buildContextMenus();
+    await updateIcon();
+  });
+  return loading;
 }
+
+// The popup saves its changes here, and so does the browser when another computer made them.
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === "sync") loadSettings().catch(error => console.error('Could not load the new settings', error));
+});
 
 // Icon Drawing
 

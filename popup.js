@@ -32,10 +32,6 @@ function applyTheme(mode) {
   document.documentElement.dataset.theme = mode || "system";
 }
 
-function notifySettingsChanged() {
-  api.runtime.sendMessage({ type: "settingsChanged" }).catch(() => {});
-}
-
 async function load() {
   inTab = Boolean(await api.tabs.getCurrent());
   document.documentElement.classList.toggle("in-tab", inTab);
@@ -327,7 +323,6 @@ async function save() {
       showToast(`Storage ${Math.round(used / SYNC_QUOTA * 100)}% full`, true);
     }
   }
-  notifySettingsChanged();
   return true;
 }
 

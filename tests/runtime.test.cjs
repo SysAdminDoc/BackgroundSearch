@@ -601,6 +601,21 @@ test('the address-bar engine can be chosen from the enabled ones', async () => {
   await page.run(`toggleEngine('custom_1', true)`);
   assert.equal(choice().value, 'custom_1', 'the choice is remembered while the engine is off');
 });
+test('settings changed on another computer reach the menus and the next new tab', async () => {
+  const bg = background({ cold: true, sync: { enabledEngines: ['google'] } });
+  await settle();
+  const titles = () => plain(bg.menus.filter(item => item.contexts.includes('selection')).map(item => item.title || item.type));
+  assert.deepEqual(titles(), ['Search Google for "%s"']);
+  const arrive = async (...updates) => {
+    for (const update of updates) { Object.assign(bg.stored.sync, update); bg.events.storage(update, 'sync'); }
+    await settle();
+  };
+  await arrive({ siteRules: [{ pattern: 'docs.example', type: 'exact', action: 'fg' }] }, { enabledEngines: ['bing', 'google'] });
+  assert.deepEqual(titles(), ['BackgroundSearch "%s"', 'Google', 'Bing']);
+  assert.equal(bg.run(`shouldForceBackground('https://docs.example/', false)`), false);
+  await arrive({ enabledEngines: ['bing'] }, { enabledEngines: ['bing', 'github'] });
+  assert.deepEqual(titles(), ['BackgroundSearch "%s"', 'Bing', 'GitHub'], 'two changes at once must not mix their menus');
+});
 test('a "bs" search uses the chosen engine, or the first enabled one when that is off', async () => {
   for (const [enabledEngines, host] of [[['google', 'github'], 'github.com'], [['google', 'bing'], 'www.google.com']]) {
     const opened = [], bg = background({ cold: true, sync: { enabledEngines, omniboxEngineId: 'github' }, tabs: { async create({ url }) { opened.push(url); return { id: 5 }; } } });
