@@ -479,6 +479,28 @@ test('no setting mentions an engine once it is removed', async () => {
   await page.run(`deleteCustomEngine('custom_1')`);
   assert.doesNotMatch(JSON.stringify(page.saved()), /custom_1/);
 });
+test('undo keeps what was added to the same list since then', async () => {
+  const page = await settingsPage(MY_SETTINGS), added = { pattern: 'new.example', type: 'exact', action: 'bg' };
+  await page.run('deleteSiteRule(0)');
+  await page.run(`settings.siteRules.push(${JSON.stringify(added)}); save()`);
+  await page.undo();
+  assert.deepEqual(page.saved().siteRules, [...MY_SETTINGS.siteRules, added]);
+  await page.run(`deleteCustomEngine('custom_1')`);
+  await page.run(`toggleEngine('github', true)`);
+  await page.run(`assignEngineGroup('github', 'grp_1')`);
+  await page.run(`assignEngineGroup('google', '')`);
+  await page.undo();
+  assert.deepEqual(page.saved().enabledEngines, ['google', 'custom_1', 'github']);
+  assert.deepEqual(page.saved().engineGroupMap, { custom_1: 'grp_1', github: 'grp_1' });
+  assert.deepEqual(page.saved().customEngines, MY_SETTINGS.customEngines);
+});
+test('the storage warning does not take the Undo button away', async () => {
+  const page = await settingsPage(MY_SETTINGS);
+  page.run('chrome.storage.sync.getBytesInUse = async () => 100000');
+  await page.click(page.nodes.resetEngines);
+  await page.click(page.nodes.quickMenu, 'change', { target: { checked: false } });
+  assert.equal(page.toast(), 'Search engines reset Undo');
+});
 test('undo leaves a setting changed since then alone', async () => {
   const page = await settingsPage(MY_SETTINGS);
   await page.click(page.nodes.resetEngines);

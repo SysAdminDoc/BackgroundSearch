@@ -277,12 +277,30 @@ async function save() {
   }
   if (api.storage.sync.getBytesInUse) {
     const used = await api.storage.sync.getBytesInUse(null);
-    if (used > SYNC_QUOTA * SYNC_WARN_THRESHOLD) {
+    if (used > SYNC_QUOTA * SYNC_WARN_THRESHOLD && !undoOffered) {
       showToast(`Storage ${Math.round(used / SYNC_QUOTA * 100)}% full`, true);
     }
   }
   notifySettingsChanged();
   return true;
+}
+
+// A setting the way it was before a change, except for anything added, removed or set since then.
+function withoutChange(before, after, now) {
+  const text = JSON.stringify;
+  if (text(before) === text(after)) return now;
+  if (text(after) === text(now)) return before;
+  if (Array.isArray(before)) {
+    const without = (list, others) => { const known = new Set(others.map(text)); return list.filter((item) => !known.has(text(item))); };
+    return [...without(before, without(after, now)), ...without(without(now, after), before)];
+  }
+  if (typeof before !== "object") return now;
+  const restored = { ...before };
+  for (const key of Object.keys({ ...after, ...now })) {
+    if (now[key] === after[key]) continue;
+    if (key in now) restored[key] = now[key]; else delete restored[key];
+  }
+  return restored;
 }
 
 // Makes a change that removes something, then offers to put it back for ten seconds.
@@ -293,10 +311,7 @@ async function changeWithUndo(message, change) {
   if (!(await save())) return;
   showSettings();
   showToast(message, false, async () => {
-    // Put back only what this change altered, so a setting changed since then stays as it is.
-    for (const key of Object.keys(DEFAULTS)) {
-      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) settings[key] = before[key];
-    }
+    for (const key of Object.keys(DEFAULTS)) settings[key] = withoutChange(before[key], after[key], settings[key]);
     if (!(await save())) return;
     showSettings();
     showToast("Restored", false);
@@ -420,7 +435,10 @@ function sanitizeImport(imported) {
   return clean;
 }
 
+let undoOffered = false;
+
 function showToast(msg, isError, undo) {
+  undoOffered = Boolean(undo);
   let toast = document.getElementById("bs-toast");
   if (!toast) {
     toast = document.createElement("div");
@@ -443,7 +461,7 @@ function showToast(msg, isError, undo) {
   toast.style.opacity = "1";
   toast.style.visibility = "visible";
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { toast.style.opacity = "0"; toast.style.visibility = "hidden"; }, undo ? 10000 : 2500);
+  toast._timer = setTimeout(() => { toast.style.opacity = "0"; toast.style.visibility = "hidden"; undoOffered = false; }, undo ? 10000 : 2500);
 }
 
 function getFaviconUrl(engineUrl) {
