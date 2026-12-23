@@ -12,6 +12,8 @@ Address-bar searches (`bs`, a space, then your words) and clipboard search use t
 
 Quick Menu displays at most 12 enabled engines. It opens for text you select with the mouse, or with Shift and the arrow keys. Press Tab to step into it, the arrow keys to move between engines and Escape to close it. Search All uses every enabled engine, opens results in batches of five and puts them in a tab group where the browser has them. Chrome keeps a closed group in its list of saved groups, and an extension can't remove it from there. If those pile up, turn off **Group Search All Results** under **Tab behavior, appearance and site rules**. Search All uses result tabs even for engines set to WIN.
 
+Got a list of names or part numbers? Turn on **Search Each Selected Line** in the same place. Select 2 to 10 lines, pick one engine, and each line gets its own search. If you select more, the first 10 open and the toolbar button tells you so. Search All still looks up the whole selection as one search.
+
 ## Page-aware and POST engines
 
 Use **Add custom engine** and give it a name and an HTTP or HTTPS URL containing `%s`. Prefer HTTPS for remote providers. The optional request-method selector supports POST, with a default form body of `q=%s`.

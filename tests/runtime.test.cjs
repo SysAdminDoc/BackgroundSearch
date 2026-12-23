@@ -634,6 +634,26 @@ test('spaces around the selected or copied text are not searched for', async () 
     assert.deepEqual(plain(bg.calls.map(({ url }) => new URL(url).search)), ['?q=css%20grid'], info.menuItemId);
   }
 });
+test('each selected line gets its own search when the option is on', async () => {
+  const lines = count => Array.from({ length: count }, (_, i) => `part ${i + 1}`);
+  const search = async ({ option = true, page, start, tabPlacement = 'next' }) => {
+    const bg = background({ cold: true, sync: { enabledEngines: ['google', 'bing'], searchLines: option, tabPlacement } });
+    const asked = [];
+    bg.ctx.chrome.scripting = { async executeScript({ target }) { asked.push(plain(target)); if (page === undefined) throw new Error('No access'); return [{ result: page }]; } };
+    if (typeof start === 'string') assert.equal((await new Promise(resolve => bg.events.message({ type: 'quickMenuSearch', engineId: 'google', text: start }, { tab: readingTab }, resolve))).ok, true);
+    else await bg.run(`onMenuClick(${JSON.stringify({ menuItemId: 'search_google', ...start })}, ${JSON.stringify(readingTab)})`);
+    return { asked, places: bg.calls.map(({ index }) => index), problem: bg.stored.session.problem, words: bg.calls.map(({ url }) => new URL(url).searchParams.get('q')) };
+  };
+  const flat = { selectionText: 'part 1 part 2 part 3', frameId: 7 };
+  const three = await search({ page: '\n part 1\r\n\n  part 2 \npart 3\n', start: flat });
+  assert.deepEqual([three.words, three.places, three.asked, three.problem], [lines(3), [1, 2, 3], [{ tabId: 1, frameIds: [7] }], undefined]);
+  assert.deepEqual((await search({ page: lines(3).join('\n'), start: flat, tabPlacement: 'end' })).places, [9999, 9999, 9999]);
+  assert.deepEqual((await search({ start: lines(2).join('\n') })).words, lines(2), 'the Quick Menu has the lines already');
+  const many = await search({ page: lines(14).join('\n'), start: flat });
+  assert.deepEqual([many.words, many.problem], [lines(10), 'Only the first 10 of 14 lines were searched.']);
+  for (const single of [{ page: 'css grid', start: { selectionText: 'css grid' } }, { start: { selectionText: 'css grid' } }, { page: 'x\ny', start: { linkUrl: 'css grid' } }, { option: false, page: 'css\ngrid', start: { selectionText: 'css grid' } }])
+    assert.deepEqual((await search(single)).words, ['css grid'], JSON.stringify(single));
+});
 test('settings changed on another computer reach the menus and the next new tab', async () => {
   const bg = background({ cold: true, sync: { enabledEngines: ['google'] } });
   await settle();

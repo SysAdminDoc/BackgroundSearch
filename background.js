@@ -37,6 +37,7 @@ const DEFAULTS = {
   searchEnabled: true,
   searchAll: false,
   groupResults: true,
+  searchLines: false,
   tabPlacement: "next",
   omniboxEngineId: "",
   enabledEngines: ["google"],
@@ -513,7 +514,31 @@ function resultIndex(tab) {
   return settings.tabPlacement === "end" ? 9999 : tab.index + 1;
 }
 
-async function searchWithEngine(engine, text, tab) {
+const MAX_LINES = 10;
+
+// With the option on, a list of names or part numbers becomes one search per line.
+async function searchText(engine, text, tab) {
+  const lines = settings.searchLines ? text.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean) : [];
+  if (lines.length < 2) return searchWithEngine(engine, text, tab);
+  let last = tab;
+  for (const line of lines.slice(0, MAX_LINES)) last = await searchWithEngine(engine, line, tab, last);
+  if (lines.length > MAX_LINES) await showProblem(`Only the first ${MAX_LINES} of ${lines.length} lines were searched.`);
+}
+
+// The browser takes the line breaks out of the text it gives a menu, so ask the page for the selection itself.
+async function readSelection(tabId, frameId = 0) {
+  const [answer] = await api.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    func: () => {
+      const box = document.activeElement;
+      return getSelection().toString() || (typeof box?.selectionStart === "number" ? box.value.slice(box.selectionStart, box.selectionEnd) : "");
+    },
+  }).catch(() => []);
+  return (answer?.result || "").trim();
+}
+
+// Opens the result after the given tab, which is the one the search came from unless there are several.
+async function searchWithEngine(engine, text, tab, after = tab) {
   const url = engineNavigationUrl(engine, text, tab);
   if ((settings.windowEngines || []).includes(engine.id)) {
     await api.windows.create({ url, focused: true });
@@ -521,11 +546,12 @@ async function searchWithEngine(engine, text, tab) {
     const active = (settings.fgEngines || []).includes(engine.id);
     const opts = { url, active };
     if (tab) { opts.openerTabId = tab.id; opts.windowId = tab.windowId; }
-    if (!active && tab) opts.index = resultIndex(tab);
-    await createResultTab(opts);
-    if (!active) { bgTabCount++; updateBadge(); }
+    if (!active && tab) opts.index = resultIndex(after);
+    const created = await createResultTab(opts);
+    if (!active) { bgTabCount++; updateBadge(); after = created; }
   }
   await trackEngineUse(engine.id, tab);
+  return after;
 }
 
 async function createResultTab(options) {
@@ -627,7 +653,8 @@ async function onMenuClick(info, tab) {
   const engine = getAllEngines().find((e) => e.id === engineId);
   if (!engine) return;
 
-  await searchWithEngine(engine, text, tab);
+  const lines = settings.searchLines && info.selectionText && tab ? await readSelection(tab.id, info.frameId) : "";
+  await searchText(engine, lines || text, tab);
 }
 
 // Settings Sync
@@ -661,7 +688,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const engine = getAllEngines().find(e => e.id === msg.engineId && settings.enabledEngines.includes(e.id));
       if (!engine || typeof msg.text !== 'string' || !msg.text.trim()) throw new Error('Choose an enabled search engine.');
       const tab = sender.tab || (await api.tabs.query({ active: true, currentWindow: true }))[0];
-      await searchWithEngine(engine, msg.text.trim(), tab);
+      await searchText(engine, msg.text.trim(), tab);
       return { ok: true, engineName: engine.name, isPrivate: Boolean(tab?.incognito) };
     })().then(sendResponse).catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
