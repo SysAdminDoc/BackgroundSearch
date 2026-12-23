@@ -43,14 +43,14 @@ export class WebDriverClient {
           'browser.aboutwelcome.enabled': false, 'toolkit.telemetry.enabled': false,
           'datareporting.policy.dataSubmissionEnabled': false, 'app.update.auto': false,
         } },
-      } } });
+      } } }, 60000); // Starting the browser can take a while on a busy computer.
       client.session = session.sessionId;
       client.browserVersion = session.capabilities.browserVersion;
       return client;
     } catch (error) { await stopProcess(client.process); throw error; }
   }
-  async raw(method, route, body) {
-    const response = await fetch(this.base + route, { method, signal: AbortSignal.timeout(20000),
+  async raw(method, route, body, limit = 20000) {
+    const response = await fetch(this.base + route, { method, signal: AbortSignal.timeout(limit),
       headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const result = await response.json();
     if (!response.ok || result.value?.error) throw new Error(result.value?.message || `WebDriver HTTP ${response.status}`);
