@@ -265,8 +265,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   passed('Side panel follows live engine changes and never substitutes a disabled provider');
 
   // The menu handler is called directly, since native menus can't be clicked from here.
-  await worker.evaluate(async () => { await chrome.storage.sync.set({ enabledEngines: ['google', 'github', 'youtube'], fgEngines: [], engineOrder: [] }); });
-  await delay(400);
+  await worker.evaluate(async () => { await chrome.storage.sync.set({ enabledEngines: ['google', 'github', 'youtube'], fgEngines: [], engineOrder: [] }); await loadSettings(); });
   const resultOrder = await worker.evaluate(async url => {
     const [tab] = (await chrome.tabs.query({})).filter(tab => tab.url === url);
     const known = (await chrome.tabs.query({})).map(tab => tab.id);
