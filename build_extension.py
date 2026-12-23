@@ -25,6 +25,8 @@ COMMON_FILES = [
     "post.html",
     "post.js",
     "quickmenu.js",
+    "sidepanel.html",
+    "sidepanel.js",
     "store.js",
     "privacy.html",
     "icons/16.png",
@@ -36,11 +38,9 @@ COMMON_FILES = [
 TARGETS = {
     "chrome": {
         "manifest": "manifest.json",
-        "extra_files": ["sidepanel.html", "sidepanel.js"],
     },
     "firefox": {
         "manifest": "manifest.firefox.json",
-        "extra_files": [],
     },
 }
 
@@ -98,6 +98,9 @@ def validate_manifest(target: str, manifest: dict) -> str:
             raise SystemExit("firefox: service_worker must stay out of the Firefox manifest")
         if "sidePanel" in permissions:
             raise SystemExit("firefox: the sidePanel permission isn't supported")
+        sidebar = manifest.get("sidebar_action", {})
+        if sidebar.get("default_panel") != "sidepanel.html" or sidebar.get("open_at_install") is not False:
+            raise SystemExit("firefox: sidebar_action must use sidepanel.html and stay closed at install")
         if "side_panel" in manifest:
             raise SystemExit("firefox: side_panel must stay out of the Firefox manifest")
 
@@ -115,7 +118,7 @@ def stage_target(target: str, version: str) -> Path:
         encoding="utf-8",
     )
 
-    for rel in COMMON_FILES + config["extra_files"]:
+    for rel in COMMON_FILES:
         src = ROOT / rel
         if not src.is_file():
             raise SystemExit(f"{target}: missing package file {rel}")

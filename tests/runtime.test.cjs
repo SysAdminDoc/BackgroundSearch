@@ -532,7 +532,7 @@ test('POST navigation expands query and page fields without executing non-web UR
 
 function popup() {
   const node = { addEventListener() {} };
-  const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
+  const ctx = vm.createContext({ chrome: { runtime: { getURL: name => name }, windows: { async getCurrent() { return { id: 1 }; } }, storage: { onChanged: { addListener() {} } } }, URL, URLSearchParams, TextEncoder, console,
     document: { getElementById() { return node; }, querySelectorAll() { return []; } },
     fetch: () => new Promise(() => {}) });
   runScripts(ctx, 'store.js', 'popup.js');
@@ -549,6 +549,7 @@ async function settingsPage(stored, { firefox, tab, hash = '' } = {}) {
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
   const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }), async openOptionsPage() { did.push('settings tab'); } },
+    windows: { async getCurrent() { return { id: 7 }; } }, ...(firefox ? { sidebarAction: { async open() { did.push('sidebar'); } } } : { sidePanel: { async open(where) { did.push(plain(where)); } } }),
     tabs: { async create({ url }) { did.push(url); }, async getCurrent() { return tab && { id: 1 }; } }, storage: { onChanged: { addListener(fn) { changed = fn; } },
     sync: { ...area, async set(items) { await area.set(items); setTimeout(() => changed?.(items, 'sync')); } },
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
@@ -567,6 +568,17 @@ const MY_SETTINGS = { quickMenu: true, themeMode: 'light', bgTabsEnabled: false,
   customEngines: [{ id: 'custom_1', name: 'Kagi', url: 'https://kagi.com/search?q=%s', color: '#fff' }], omniboxEngineId: 'custom_1',
   engineGroups: [{ id: 'grp_1', name: 'Work' }], engineGroupMap: { custom_1: 'grp_1', google: 'grp_1' },
   siteRules: [{ pattern: 'a.example', type: 'exact', action: 'fg' }, { pattern: 'b.example', type: 'exact', action: 'bg' }] };
+for (const [where, options, did] of [
+  ['the Chrome popup', {}, [{ windowId: 7 }, 'closed']],
+  ['the settings tab in Chrome', { tab: true }, [{ windowId: 7 }]],
+  ['the Firefox popup', { firefox: true }, ['sidebar', 'closed']],
+]) {
+  test(`the side panel link opens the panel from ${where}`, async () => {
+    const page = await settingsPage({}, options);
+    await page.click(page.nodes.openPanel, 'click', { preventDefault() {} });
+    assert.deepEqual(page.did, did);
+  });
+}
 test('the engine list asks no website for icons', async () => {
   const page = await settingsPage({ customEngines: [PRYING_ENGINE] });
   const [google, custom] = page.nodes.engineList.children.map(row => row.children[0].children[0]);

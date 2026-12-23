@@ -54,7 +54,7 @@ Some pages open a blank tab and fill in the address a moment later. If you have 
 - Clipboard search requires permission and a page where the browser permits clipboard access. It reads only after you request it. Pages served over plain HTTP don't allow it at all. If a clipboard or image search can't open, the toolbar icon shows an exclamation mark and the popup says why.
 - Reverse-image search sends a publicly reachable image URL. An image built into the page itself has no address to send. A provider usually can't fetch an image behind your login or a local file URL either.
 - In Firefox, Import in the popup opens the settings in a tab first, because Firefox closes the popup when a file window opens.
-- Firefox uses an unsigned temporary installation. It has no side panel. No permanent signed Firefox package is included.
+- Firefox uses an unsigned temporary installation. No permanent signed Firefox package is included.
 - Browser sync holds about 100 KB of settings, which is room for several hundred custom engines or rules. If saving fails, the popup keeps your last saved settings and says which list to shorten. There's no local-only fallback. Export a backup before you shorten it.
 - Import replaces your settings with the ones in the file. **Add to My Settings** keeps yours and adds the custom engines, groups and site rules you don't have yet, which is handy when someone shares a few engines with you.
 - Reset, Import, Add to My Settings and the remove buttons show an Undo button for ten seconds. After that, an exported backup is the way back.

@@ -923,6 +923,21 @@ document.getElementById("openInTab").addEventListener("click", async (e) => {
   window.close();
 });
 
+// The browser opens the panel only as the direct answer to a click, so the window is looked up beforehand.
+let windowId;
+api.windows.getCurrent().then(({ id }) => { windowId = id; });
+document.getElementById("openPanel").addEventListener("click", async (e) => {
+  e.preventDefault();
+  try {
+    await (api.sidebarAction ? api.sidebarAction.open() : api.sidePanel.open({ windowId }));
+  } catch (error) {
+    console.error('The side panel did not open', error);
+    showToast("The side panel didn't open. Look for BackgroundSearch in the browser's own side panel menu.", true);
+    return;
+  }
+  if (!inTab) window.close();
+});
+
 document.getElementById("exportConfig").addEventListener("click", exportConfig);
 document.getElementById("importConfig").addEventListener("click", () => pickFile(false));
 document.getElementById("addConfig").addEventListener("click", () => pickFile(true));

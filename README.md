@@ -58,7 +58,7 @@ The secondary CRX is intended for compatible self-hosted distribution systems. U
 
 The separate Firefox package requires **Firefox 142 or newer**. Extract it, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, then select its `manifest.json`.
 
-**This is an unsigned temporary add-on. Firefox removes it at restart.** There is no permanent signed Firefox installer in this release. The side panel isn't included in the Firefox package. [Mozilla's temporary-installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) explains this limitation.
+**This is an unsigned temporary add-on. Firefox removes it at restart.** There is no permanent signed Firefox installer in this release. [Mozilla's temporary-installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) explains this limitation.
 
 ## Useful controls
 
@@ -70,7 +70,7 @@ The separate Firefox package requires **Firefox 142 or newer**. Extract it, open
 | Change an engine's result destination | Click its BG, FG or WIN button |
 | Search an image URL | Right-click an image and choose a reverse-image provider |
 | Search from the address bar | Type `bs`, a space, then the query |
-| Look up a query while keeping a page visible | Chrome's side panel, with BackgroundSearch selected |
+| Look up a query while keeping a page visible | **Side panel** at the bottom of the popup. Firefox shows it as a sidebar |
 | Back up settings or restore them | Export and Import in Search Engines |
 | Add engines someone shared with you | Add to My Settings in Search Engines |
 

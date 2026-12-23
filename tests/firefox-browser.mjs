@@ -72,6 +72,7 @@ try {
     finally { await driver.setContext('content'); }
   };
   const selectedUrl = () => inChrome('return w.gBrowser.selectedBrowser.currentURI.spec;');
+  assert.equal(await inChrome('return w.SidebarController.isOpen;'), false, 'The sidebar opened at install');
   await inChrome("Services.prefs.setBoolPref('dom.security.https_first', false);");
   await driver.openExtensionPage('http://fixture.test/');
   // Start from this page, whichever tab the driver left in front.
@@ -189,6 +190,29 @@ try {
   assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
   fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
   report.checks.push('Import in the Firefox popup opens a tab, and 200 custom engines and 200 site rules save in its sync storage');
+
+  // Firefox opens a sidebar only for a real click.
+  const panelLink = await driver.request('POST', '/element', { using: 'css selector', value: '#openPanel' });
+  await driver.request('POST', `/element/${Object.values(panelLink)[0]}/click`, {});
+  const inSidebar = async (script, label) => {
+    const run = `const timer = content.setInterval(() => { const { document } = content; ${script} }, 100);`;
+    let found = false;
+    for (let i = 0; i < 50 && !found; i++) {
+      await delay(100);
+      found = await inChrome(`const panel = w.SidebarController.isOpen && w.SidebarController.browser.contentDocument.getElementById('webext-panels-browser');
+        if (panel?.currentURI?.spec.endsWith('/sidepanel.html')) panel.messageManager.loadFrameScript('data:,' + encodeURIComponent(arguments[0]), false); else return false; return true;`, [run]);
+    }
+    assert.ok(found, label);
+  };
+  await inSidebar(`if (!document.querySelector('#engineSelect option')) return;
+    content.clearInterval(timer);
+    document.getElementById('query').value = 'sidebar words';
+    document.getElementById('searchBtn').click();`, 'The sidebar did not open');
+  const fromSidebar = "return w.gBrowser.tabs.some(tab => /google.*sidebar%20words/.test(tab.linkedBrowser.currentURI.spec) || /sidebar%20words/.test(tab.linkedBrowser.userTypedValue || ''));";
+  for (let i = 0; i < 50 && !(await inChrome(fromSidebar)); i++) await delay(100);
+  assert.ok(await inChrome(fromSidebar), 'The sidebar search opened no tab');
+  assert.equal(await selectedUrl(), origin + 'popup.html#import');
+  report.checks.push('The sidebar stays closed at install, opens from the settings and searches in a background tab');
 
   const find = async (value, parent = '') => (await driver.request('POST', `${parent}/elements`, { using: 'css selector', value })).map(found => Object.values(found)[0]);
   const askedBefore = outside().length;
