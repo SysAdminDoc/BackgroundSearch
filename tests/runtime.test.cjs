@@ -346,6 +346,28 @@ for (const [what, result, expected] of [
     }
   });
 }
+test('a search the browser or the engine address makes impossible says so', async () => {
+  const customEngines = [{ id: 'custom_1', name: 'Fandom', url: 'https://%s.fandom.com/' }, { id: 'custom_2', name: 'Kagi', url: 'https://kagi.com/search?q=%s' }, { id: 'custom_3', name: 'Wiki', url: 'https://%s.wikia.com/' }];
+  for (const [what, start, refused, enabledEngines = ['custom_1', 'custom_2']] of [
+    ['an address with a space in the host', bg => bg.events.contextClick({ menuItemId: 'search_custom_1', selectionText: 'css grid' }, readingTab)],
+    ['a tab the browser refuses', bg => bg.events.contextClick({ menuItemId: 'search_custom_2', selectionText: 'css' }, readingTab), true],
+    ['an image tab the browser refuses', bg => bg.events.contextClick({ menuItemId: 'img_tineye', srcUrl: 'https://example.org/a.png' }, readingTab), true],
+    ['an address bar search', bg => bg.events.omnibox('css grid', 'newForegroundTab')],
+    ['Search All with no usable address', bg => bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css grid' }, readingTab), false, ['custom_1', 'custom_3']],
+    ['Search All when the browser refuses', bg => bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css' }, readingTab), true],
+    ['Search All when only the last tabs are refused', bg => {
+      bg.run(`{ let n = 0; const create = chrome.tabs.create; chrome.tabs.create = async opts => { if (++n > 5) throw new Error('No'); return { id: 100 + n, index: n, url: opts.url }; }; }`);
+      bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css' }, readingTab);
+    }, false, ['google', 'bing', 'duckduckgo', 'github', 'youtube', 'custom_2']],
+  ]) {
+    const bg = background({ cold: true, sync: { enabledEngines, customEngines } });
+    bg.ctx.console = { error() {} };
+    if (refused) bg.run(`chrome.tabs.create = async () => { throw new Error('Tabs cannot be edited right now'); }`);
+    start(bg);
+    for (let tries = 0; tries < 40 && !bg.stored.session.problem; tries++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.match(bg.stored.session.problem || '', /couldn't open/, what);
+  }
+});
 test('reverse image search explains an image it cannot send', async () => {
   for (const [srcUrl, sent] of [['data:image/png;base64,AAAA', 0], ['blob:https://example.org/1', 0], ['https://example.org/a.png', 1]]) {
     const bg = background({ cold: true });

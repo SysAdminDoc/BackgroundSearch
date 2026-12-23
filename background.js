@@ -102,6 +102,11 @@ async function showProblem(message) {
   await api.storage.session?.set({ problem: message });
 }
 
+function reportFailure(error) {
+  console.error("The search could not open", error);
+  return showProblem("That search couldn't open. If it keeps happening, check the engine's address in the settings.");
+}
+
 function callOptional(target, method, args) {
   if (!target?.[method]) return;
   try {
@@ -531,7 +536,7 @@ async function createResultTab(options) {
   return created;
 }
 
-api.contextMenus.onClicked.addListener(onMenuClick);
+api.contextMenus.onClicked.addListener((info, tab) => onMenuClick(info, tab).catch(reportFailure));
 
 async function onMenuClick(info, tab) {
   await whenReady();
@@ -595,7 +600,8 @@ async function onMenuClick(info, tab) {
         trackEngineUse(eng.id, tab);
       }
       i += BATCH;
-      if (i < enabled.length) { setTimeout(openBatch, 100); return; }
+      if (i < enabled.length) { setTimeout(() => openBatch().catch(reportFailure), 100); return; }
+      if (!tabIds.length) throw new Error("No engine has an address that works");
       if (tabIds.length > 1 && api.tabs.group && api.tabGroups?.update) {
         try {
           const groupId = await api.tabs.group({ tabIds });
@@ -604,7 +610,7 @@ async function onMenuClick(info, tab) {
         } catch {}
       }
     };
-    openBatch();
+    await openBatch();
     return;
   }
 
@@ -771,7 +777,9 @@ api.omnibox.onInputChanged.addListener(async (text, suggest) => {
   });
 });
 
-api.omnibox.onInputEntered.addListener(async (text, disposition) => {
+api.omnibox.onInputEntered.addListener((text, disposition) => searchFromAddressBar(text, disposition).catch(reportFailure));
+
+async function searchFromAddressBar(text, disposition) {
   await whenReady();
   const bang = parseBang(text.trim());
   const engine = bang ? bang.engine : getOmniboxEngine();
@@ -781,14 +789,14 @@ api.omnibox.onInputEntered.addListener(async (text, disposition) => {
   const url = engineNavigationUrl(engine, query, tab);
   trackEngineUse(engine.id, tab);
 
-  if (disposition === "currentTab" && tab) { api.tabs.update(tab.id, { url }); return; }
+  if (disposition === "currentTab" && tab) { await api.tabs.update(tab.id, { url }); return; }
 
   const fg = disposition === "newForegroundTab";
   const opts = { url, active: fg };
   if (!fg && tab) opts.index = resultIndex(tab);
   await createResultTab(opts);
   if (!fg) { bgTabCount++; updateBadge(); }
-});
+}
 
 // Init
 
