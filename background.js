@@ -527,6 +527,7 @@ function isWebUrl(url) {
 }
 
 function engineNavigationUrl(engine, text, tab) {
+  if (engine.id === "browser_default") return "about:blank";
   const query = encodeURIComponent(text);
   const url = expandTemplate(engine.url, query, tab);
   if (!isWebUrl(url)) throw new Error('Search engines must use an HTTP or HTTPS URL.');
@@ -567,22 +568,35 @@ async function readSelection(tabId, frameId = 0) {
 async function searchWithEngine(engine, text, tab, after = tab) {
   const url = engineNavigationUrl(engine, text, tab);
   if ((settings.windowEngines || []).includes(engine.id)) {
-    await api.windows.create({ url, focused: true });
+    const { tabs: [first] } = await api.windows.create({ url, focused: true });
+    await searchBlankTab(first.id, engine, text);
   } else {
     const active = (settings.fgEngines || []).includes(engine.id);
     const opts = { url, active };
     if (tab) { opts.openerTabId = tab.id; opts.windowId = tab.windowId; }
     if (!active && tab) opts.index = resultIndex(after);
-    const created = await createResultTab(opts);
+    const created = await createResultTab(opts, engine, text);
     if (!active) { bgTabCount++; updateBadge(); after = created; }
   }
   await trackEngineUse(engine.id, tab);
   return after;
 }
 
-async function createResultTab(options) {
+// The browser keeps the address of its own default engine to itself, so that search starts from a blank tab.
+async function searchBlankTab(tabId, engine, text) {
+  if (engine?.id !== "browser_default") return;
+  try {
+    await api.search.query({ text, tabId });
+  } catch (error) {
+    await api.tabs.remove(tabId);
+    throw error;
+  }
+}
+
+async function createResultTab(options, engine, text) {
   // Create inactive first so the general new-tab rule cannot override an explicit foreground choice.
   const created = await api.tabs.create({ ...options, active: false });
+  await searchBlankTab(created.id, engine, text);
   if (options.active) {
     selfActivatedTabs.add(created.id);
     setTimeout(() => selfActivatedTabs.delete(created.id), 500);
@@ -667,7 +681,6 @@ async function onMenuClick(info, tab) {
 }
 
 async function searchAllEngines(text, tab) {
-  const query = encodeURIComponent(text);
   const enabled = getAllEngines().filter((e) => settings.enabledEngines.includes(e.id));
   const tabIds = [];
   const BATCH = 5;
@@ -676,15 +689,10 @@ async function searchAllEngines(text, tab) {
   const openBatch = async () => {
     const batch = enabled.slice(i, i + BATCH);
     for (const eng of batch) {
-      const url = expandTemplate(eng.url, query, tab);
-      try { const u = new URL(url); if (!["http:", "https:"].includes(u.protocol)) continue; } catch { continue; }
-      let navUrl = url;
-      if (eng.method === "POST") {
-        const postBody = expandTemplate(eng.postParams || "q=%s", query, tab);
-        navUrl = api.runtime.getURL("post.html") + "#action=" + encodeURIComponent(url) + "&" + postBody;
-      }
+      let url;
+      try { url = engineNavigationUrl(eng, text, tab); } catch { continue; }
       const isFg = (settings.fgEngines || []).includes(eng.id);
-      const opts = { url: navUrl, active: isFg };
+      const opts = { url, active: isFg };
       if (tab) {
         // Each result goes after the one before it, so they read in the order of the engine list. Ask where that one
         // is: the browser puts it past any pinned tabs, and the user may have moved or closed tabs since.
@@ -694,7 +702,7 @@ async function searchAllEngines(text, tab) {
         if (opener) opts.openerTabId = opener.id;
         if (last || opener) Object.assign(opts, { windowId: tab.windowId, index: resultIndex(last || opener) });
       }
-      const created = await createResultTab(opts);
+      const created = await createResultTab(opts, eng, text);
       tabIds.push(created.id);
       if (!isFg) { bgTabCount++; updateBadge(); }
       trackEngineUse(eng.id, tab);
@@ -897,12 +905,16 @@ async function searchFromAddressBar(text, disposition) {
   const url = engineNavigationUrl(engine, query, tab);
   trackEngineUse(engine.id, tab);
 
-  if (disposition === "currentTab" && tab) { await api.tabs.update(tab.id, { url }); return; }
+  if (disposition === "currentTab" && tab) {
+    if (engine.id === "browser_default") await api.search.query({ text: query, tabId: tab.id });
+    else await api.tabs.update(tab.id, { url });
+    return;
+  }
 
   const fg = disposition === "newForegroundTab";
   const opts = { url, active: fg };
   if (!fg && tab) opts.index = resultIndex(tab);
-  await createResultTab(opts);
+  await createResultTab(opts, engine, query);
   if (!fg) { bgTabCount++; updateBadge(); }
 }
 

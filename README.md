@@ -26,7 +26,7 @@ BackgroundSearch opens search results behind the page you're reading. Select tex
 
 ## Features
 
-Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTube, MDN and Kagi. Only enabled engines appear in search menus.
+Start with Google or choose from 29 presets, including DuckDuckGo, GitHub, YouTube, MDN and Kagi. **Browser default** searches with whatever engine your browser itself is set to use. Only enabled engines appear in search menus.
 
 - The optional Quick Menu puts your chosen engines beside selected text. Results use each engine's background, foreground or new-window setting.
 - Put several engines in a named right-click submenu. Search All opens results for every enabled engine and puts the result tabs in a group.

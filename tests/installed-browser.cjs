@@ -85,9 +85,9 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await popup.addInitScript(() => { chrome.tabs.getCurrent = async () => undefined; });
   await popup.goto(`${extensionOrigin}/popup.html`);
   await popup.locator('[data-engine-id="google"]').waitFor();
-  assert.equal(await popup.locator('#engineList .toggle-row').count(), 29);
+  assert.equal(await popup.locator('#engineList .toggle-row').count(), 30);
   assert.equal(await popup.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
-  passed('Installed package loads all 29 engines without horizontal overflow');
+  passed('Installed package loads all 30 engines without horizontal overflow');
   for (const id of ['github', 'youtube', 'duckduckgo']) {
     await popup.locator('#filterInput').fill(id === 'duckduckgo' ? 'DuckDuckGo' : id);
     await popup.locator(`[data-engine-id="${id}"] .toggle-switch`).click();
@@ -129,7 +129,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await waitFor(async () => await github() === start - 1, 'The engine did not move up');
   await popup.locator(':focus').press('Enter');
   await waitFor(async () => await github() === start - 2, 'The button did not keep focus');
-  assert.equal(await popup.locator('#engineMoved').textContent(), `GitHub is now ${start - 1} of 29`);
+  assert.equal(await popup.locator('#engineMoved').textContent(), `GitHub is now ${start - 1} of 30`);
   passed('Engines move with buttons from the keyboard, and the pressed button keeps focus');
   passed('Engine choices, themes and site rules save through their real controls');
 
@@ -445,13 +445,13 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   assert.ok(kept.largest <= 8192, `One stored item is ${kept.largest} bytes`);
   report.largestStoredItem = kept.largest;
   await popup.reload();
-  await waitFor(async () => await rows() === 229, '200 custom engines did not come back');
+  await waitFor(async () => await rows() === 230, '200 custom engines did not come back');
   assert.equal(await popup.locator('#siteRuleList .rule-row').count(), 200);
   passed('200 custom engines and 200 site rules save and reload in real sync storage');
   await popup.locator('#resetEngines').click();
-  await waitFor(async () => await rows() === 29, 'Reset did not remove the custom engines');
+  await waitFor(async () => await rows() === 30, 'Reset did not remove the custom engines');
   await popup.locator('#bs-toast button').click();
-  await waitFor(async () => await rows() === 229, 'Undo did not bring the custom engines back');
+  await waitFor(async () => await rows() === 230, 'Undo did not bring the custom engines back');
   assert.deepEqual((await savedLists()).stored, many);
   passed('Undo after Reset restores every custom engine, group and rule');
   assert.deepEqual(report.pageErrors, []);

@@ -11,6 +11,7 @@
     "webNavigation",
     "tabGroups",
     "contextMenus",
+    "search",
     "storage",
     "scripting",
     "sidePanel"

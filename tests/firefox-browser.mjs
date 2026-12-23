@@ -34,7 +34,7 @@ try {
   await driver.setContext('content');
   await driver.openExtensionPage(origin + 'popup.html');
   await driver.request('POST', '/window/rect', { width: 440, height: 730 });
-  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 29, 'Engine list did not load');
+  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 30, 'Engine list did not load');
   const manifest = await driver.evaluate(null, () => browser.runtime.getManifest());
   assert.equal(manifest.version, version);
   assert.equal(manifest.permissions.includes('sidePanel'), false);
@@ -48,7 +48,7 @@ try {
   await delay(350);
   fs.writeFileSync(path.join(output, 'settings-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
   assert.equal(await driver.evaluate(null, () => document.documentElement.scrollWidth > document.documentElement.clientWidth), false);
-  assert.equal(await driver.evaluate(null, async () => (await browser.runtime.sendMessage({type:'getEngines'})).length), 29);
+  assert.equal(await driver.evaluate(null, async () => (await browser.runtime.sendMessage({type:'getEngines'})).length), 30);
   report.checks.push('Firefox settings render without overflow, save through the controls and receive bundled engines');
   assert.deepEqual(outside(), []);
   report.checks.push('Firefox settings ask no website for icons');
@@ -156,7 +156,7 @@ try {
   const handles = await driver.request('GET', '/window/handles');
   await inChrome('const { extension } = WebExtensionPolicy.getByID(arguments[0]); extension.apiManager.global.browserActionFor(extension).triggerAction(w);', [report.extensionId]);
   const pressImport = `const timer = content.setInterval(() => {
-    if (content.document.querySelectorAll('#engineList .toggle-row').length !== 29) return;
+    if (content.document.querySelectorAll('#engineList .toggle-row').length !== 30) return;
     content.clearInterval(timer);
     content.document.getElementById('importConfig').click();
   }, 100);`;
@@ -172,7 +172,7 @@ try {
   assert.ok(importTab, 'Import did not open its tab');
   assert.equal(await selectedUrl(), origin + 'popup.html#import');
   await driver.request('POST', '/window', { handle: importTab });
-  await waitFor(() => document.querySelector('.in-tab #problem:not([hidden])') && document.querySelectorAll('#engineList .toggle-row').length === 29, 'The import tab did not say what to do');
+  await waitFor(() => document.querySelector('.in-tab #problem:not([hidden])') && document.querySelectorAll('#engineList .toggle-row').length === 30, 'The import tab did not say what to do');
   const many = { quickMenu: true, searchAll: true, enabledEngines: ['google', 'custom_176600000'], customEngines: [], siteRules: [] };
   for (let i = 0; i < 200; i++) {
     many.customEngines.push({ id: `custom_17660000${i}`, name: `Zoeksite número ${i}`, url: `https://search-${i}.example.org/find?q=%s`, color: '#89b4fa' });
@@ -186,7 +186,7 @@ try {
   const stored = await driver.evaluate(null, () => browser.storage.sync.get(null));
   const joined = name => Object.keys(stored).filter(key => key.split('.')[0] === name).sort((a, b) => (a.split('.')[1] || 1) - (b.split('.')[1] || 1)).flatMap(key => stored[key]);
   assert.deepEqual({ quickMenu: stored.quickMenu, searchAll: stored.searchAll, enabledEngines: stored.enabledEngines, customEngines: joined('customEngines'), siteRules: joined('siteRules') }, many);
-  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 229, '200 custom engines did not show');
+  await waitFor(() => document.querySelectorAll('#engineList .toggle-row').length === 230, '200 custom engines did not show');
   assert.equal(await driver.evaluate(null, () => { const list = document.getElementById('engineList'); return list.scrollHeight > list.clientHeight; }), false);
   fs.writeFileSync(path.join(output, 'import-tab-firefox.png'), Buffer.from(await driver.request('GET', '/screenshot'), 'base64'));
   report.checks.push('Import in the Firefox popup opens a tab, and 200 custom engines and 200 site rules save in its sync storage');

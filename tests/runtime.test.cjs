@@ -32,10 +32,12 @@ function background({ firefox = false, cold = false, faster = 1, load = 20, sync
       async get(id) { return { id, windowId: 1, url: 'https://example.org/docs' }; },
       async create(opts) { calls.push(opts); return { ...opts, id: calls.length + 1 }; },
       async update(id, opts) { calls.push({ id, ...opts }); },
+      async remove(id) { calls.push({ removed: id }); },
       ...tabs,
     },
     webNavigation: { onCreatedNavigationTarget: event('linkTarget'), onBeforeNavigate: event('navigating'), onCommitted: event('committed') },
-    windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
+    windows: { async create(opts) { calls.push(opts); return { id: 2, tabs: [{ id: 50 }] }; } },
+    search: { async query(opts) { calls.push({ ...opts }); } },
     action, contextMenus: { onClicked: event('contextClick'), async removeAll() { menus.length = 0; }, create(opts) { menus.push(opts); } },
     permissions: { onAdded: event('granted'), onRemoved: event('revoked'), async contains({ permissions }) { return permissions.every(name => granted.includes(name)); } },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
@@ -71,7 +73,7 @@ test('quick menu obtains bundled engines through an internal message', async () 
     const timer = setTimeout(() => reject(new Error('No bundled-engine response')), 100);
     bg.events.message({ type: 'getEngines' }, { id: 'owned-test' }, value => { clearTimeout(timer); resolve(value); });
   });
-  assert.equal(response.length, 29);
+  assert.equal(response.length, 30);
 });
 test('middle-click capture stops immediately when disabled', async () => {
   const handlers = {};
@@ -757,6 +759,32 @@ test('the address-bar engine can be chosen from the enabled ones', async () => {
   assert.deepEqual([offered(), choice().value], [['', 'google'], '']);
   await page.run(`toggleEngine('custom_1', true)`);
   assert.equal(choice().value, 'custom_1', 'the choice is remembered while the engine is off');
+});
+test("the browser's own default engine runs its search in a tab, wherever that engine is set to open", async () => {
+  const engine = 'browser_default', words = 'css & grid';
+  const did = async (sync, start) => {
+    const bg = background({ cold: true, sync: { enabledEngines: [engine], ...sync } });
+    start(bg);
+    await settle();
+    return bg.calls.map(({ url, active, focused, text, tabId, id }) => text ? `search tab ${tabId} for ${text}` : url ? `open ${url}${active || focused ? ' in front' : ''}` : `show tab ${id}`);
+  };
+  const click = bg => bg.events.contextClick({ menuItemId: `search_${engine}`, selectionText: words }, readingTab);
+  const search = `search tab 2 for ${words}`;
+  assert.deepEqual(await did({}, click), ['open about:blank', search]);
+  assert.deepEqual(await did({ fgEngines: [engine] }, click), ['open about:blank', search, 'show tab 2']);
+  assert.deepEqual(await did({ windowEngines: [engine] }, click), ['open about:blank in front', `search tab 50 for ${words}`]);
+  assert.deepEqual(await did({}, bg => bg.events.omnibox(words, 'newBackgroundTab')), ['open about:blank', search]);
+  assert.deepEqual(await did({}, bg => bg.events.omnibox(words, 'currentTab')), [`search tab 1 for ${words}`]);
+  const all = await did({ searchAll: true, enabledEngines: ['google', engine] }, bg => bg.events.contextClick({ menuItemId: 'search_all', selectionText: words }, readingTab));
+  assert.deepEqual(all, ['open https://www.google.com/search?q=css%20%26%20grid', 'open about:blank', `search tab 3 for ${words}`]);
+});
+test("a search the browser's default engine refuses leaves no blank tab and says so", async () => {
+  const bg = background({ cold: true, sync: { enabledEngines: ['browser_default'] } });
+  bg.run(`chrome.search.query = async () => { throw new Error('No'); }`);
+  bg.events.contextClick({ menuItemId: 'search_browser_default', selectionText: 'css' }, readingTab);
+  await settle();
+  assert.deepEqual(bg.calls.map(call => call.url || call.removed), ['about:blank', 2]);
+  assert.match(bg.stored.session.problem, /couldn't open/);
 });
 test('spaces around the selected or copied text are not searched for', async () => {
   const bg = background();
