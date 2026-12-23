@@ -87,6 +87,7 @@
 
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
+        if (!e.isTrusted) return;
         try {
           const result = await api.runtime.sendMessage({ type: "quickMenuSearch", text: selectedText, engineId: engine.id });
           if (!result?.ok) throw new Error(result?.error || 'Search could not open.');
@@ -117,8 +118,8 @@
   }
 
   document.addEventListener("mouseup", (e) => {
-    if (!enabled) return;
-    if (e.button !== 0) return;
+    // Web pages can send clicks of their own. Only the user's count.
+    if (!enabled || !e.isTrusted || e.button !== 0) return;
     setTimeout(() => {
       const sel = window.getSelection();
       const text = sel?.toString().trim();

@@ -124,14 +124,31 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   assert.ok((await worker.evaluate(async () => (await chrome.tabs.query({active:true,currentWindow:true}))[0].url)).startsWith('https://www.google.com/search'), 'FG result lost focus');
   passed('An explicit foreground engine target overrides the background-tab default');
 
+  // The page only sees a middle click the extension didn't take.
+  const middleClick = async () => {
+    await page.bringToFront();
+    await page.evaluate(() => { window.seen = 0; window.onauxclick = () => { window.seen++; }; });
+    await page.locator('#new-tab').click({ button: 'middle' });
+    await delay(500);
+    return page.evaluate(() => window.seen);
+  };
+  const linkTabs = () => worker.evaluate(async url => (await chrome.tabs.query({})).filter(tab => (tab.url || tab.pendingUrl) === url).map(tab => tab.id), origin + '/next');
+  const closeLinkTabs = async () => worker.evaluate(ids => chrome.tabs.remove(ids), await linkTabs());
+  await page.bringToFront();
+  await page.evaluate(() => {
+    for (let i = 0; i < 3; i++) document.getElementById('new-tab').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+  });
+  await delay(500);
+  assert.deepEqual(await linkTabs(), [], 'Middle clicks faked by the page opened tabs');
+  assert.equal(await middleClick(), 0, 'Middle-click capture let a real middle click through');
+  assert.equal((await linkTabs()).length, 1);
+  await closeLinkTabs();
+  passed('Middle-click capture opens a link once for a real click and never for one the page fakes');
   await popup.locator('#middleClickCapture').locator('..').click();
   await waitFor(() => worker.evaluate(async () => (await chrome.storage.sync.get('middleClickCapture')).middleClickCapture === false), 'Middle capture did not disable');
   await delay(200);
-  const intercepted = await page.evaluate(() => {
-    const event = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
-    document.getElementById('new-tab').dispatchEvent(event); return event.defaultPrevented;
-  });
-  assert.equal(intercepted, false);
+  assert.equal(await middleClick(), 1, 'The extension took a middle click with capture off');
+  await closeLinkTabs();
   passed('Turning off middle-click capture restores native link handling on an already-open page');
 
   const activeTabUrl = () => worker.evaluate(async () => (await chrome.tabs.query({})).filter(tab => tab.active).map(tab => tab.url || tab.pendingUrl).join(' '));

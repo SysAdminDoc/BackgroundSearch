@@ -77,13 +77,37 @@ test('middle-click capture stops immediately when disabled', async () => {
   vm.runInContext(fs.readFileSync(path.join(root, 'content.js'), 'utf8'), ctx);
   await new Promise(resolve => setImmediate(resolve));
   let prevented = false;
-  const click = () => handlers.auxclick({ button: 1, target: { tagName: 'A', href: 'https://example.org' },
+  const click = () => handlers.auxclick({ isTrusted: true, button: 1, target: { tagName: 'A', href: 'https://example.org' },
     preventDefault() { prevented = true; }, stopPropagation() {} });
   click(); assert.equal(prevented, true);
   changed({ middleClickCapture: { newValue: false } }, 'sync');
   prevented = false; click();
   assert.equal(prevented, false);
   assert.equal(messages.filter(item => item.type === 'openTab').length, 1);
+});
+test('clicks and Shift presses faked by a web page do nothing', async () => {
+  const handlers = {}, messages = [];
+  const listen = { addEventListener(name, fn) { handlers[name] = fn; } };
+  const chrome = { storage: { sync: { async get() { return { bgTabsEnabled: true, middleClickCapture: true }; } }, onChanged: listen },
+    runtime: { async sendMessage(msg) { messages.push(msg); } } };
+  const ctx = vm.createContext({ chrome, document: listen, URL, window: listen, console });
+  chrome.storage.onChanged = { addListener() {} };
+  vm.runInContext(fs.readFileSync(path.join(root, 'content.js'), 'utf8'), ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  const send = isTrusted => {
+    handlers.keydown({ isTrusted, key: 'Shift' });
+    handlers.auxclick({ isTrusted, button: 1, target: { tagName: 'A', href: 'https://example.org/' }, preventDefault() {}, stopPropagation() {} });
+    handlers.keyup({ isTrusted, key: 'Shift' });
+  };
+  send(false);
+  assert.deepEqual(messages, []);
+  send(true);
+  assert.deepEqual(messages.map(msg => msg.type), ['modifierState', 'openTab', 'modifierState']);
+  handlers.keydown({ isTrusted: true, key: 'Shift' });
+  handlers.blur({ isTrusted: false });
+  assert.equal(messages.length, 4, 'a faked blur must not let go of a held Shift');
+  handlers.blur({ isTrusted: true });
+  assert.equal(messages.length, 5);
 });
 test('background tab messages reject non-web URLs', async () => {
   const bg = background();

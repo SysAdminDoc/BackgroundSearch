@@ -13,22 +13,23 @@
     if (shiftTrackingStarted) return;
     shiftTrackingStarted = true;
 
+    // Web pages can send events of their own. Only the user's count, here and below.
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Shift" && !shiftHeld) {
+      if (e.isTrusted && e.key === "Shift" && !shiftHeld) {
         shiftHeld = true;
         api.runtime.sendMessage({ type: "modifierState", shift: true }).catch(() => {});
       }
     }, true);
 
     document.addEventListener("keyup", (e) => {
-      if (e.key === "Shift" && shiftHeld) {
+      if (e.isTrusted && e.key === "Shift" && shiftHeld) {
         shiftHeld = false;
         api.runtime.sendMessage({ type: "modifierState", shift: false }).catch(() => {});
       }
     }, true);
 
-    window.addEventListener("blur", () => {
-      if (shiftHeld) {
+    window.addEventListener("blur", (e) => {
+      if (e.isTrusted && shiftHeld) {
         shiftHeld = false;
         api.runtime.sendMessage({ type: "modifierState", shift: false }).catch(() => {});
       }
@@ -40,7 +41,7 @@
     middleClickCaptureStarted = true;
 
     document.addEventListener("auxclick", (e) => {
-      if (!middleClickEnabled || e.button !== 1) return;
+      if (!e.isTrusted || !middleClickEnabled || e.button !== 1) return;
       let link = e.target;
       while (link && link.tagName !== "A") link = link.parentElement;
       if (!link || !link.href) return;
