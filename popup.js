@@ -73,10 +73,14 @@ function showSettings() {
 async function showProblem() {
   const { problem } = await api.storage.session.get({ problem: "" });
   if (!problem) return;
-  const note = document.getElementById("problem");
-  note.textContent = problem;
-  note.hidden = false;
+  showNote(problem);
   await api.storage.session.remove("problem");
+}
+
+function showNote(text) {
+  const note = document.getElementById("problem");
+  note.textContent = text;
+  note.hidden = false;
 }
 
 function getOrderedEngines() {
@@ -770,7 +774,13 @@ function exportConfig() {
   URL.revokeObjectURL(url);
 }
 
-function importConfig() {
+// Firefox closes the popup when a file window opens, and the import stops with it. There, it runs in a tab.
+async function importConfig() {
+  if (api.runtime.getBrowserInfo && location.hash !== "#import") {
+    await api.tabs.create({ url: api.runtime.getURL("popup.html#import") });
+    window.close();
+    return;
+  }
   document.getElementById("importFile").click();
 }
 
@@ -831,5 +841,9 @@ async function renderTopEngines() {
 
 load().then(() => {
   api.runtime.sendMessage({ type: "resetBadge" }).catch(() => {});
+  if (location.hash === "#import") {
+    document.documentElement.classList.add("in-tab");
+    showNote("Click Import below to choose your file. Firefox closes the small settings window when a file window opens, so importing happens here.");
+  }
   showProblem();
 });

@@ -393,20 +393,21 @@ function popup() {
   return code => vm.runInContext(code, ctx);
 }
 // The settings page with working storage, and just enough of a page to click its buttons and read what it shows.
-async function settingsPage(stored) {
-  const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [];
-  const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {},
+async function settingsPage(stored, { firefox, hash = '' } = {}) {
+  const area = syncStorage(structuredClone(stored)), nodes = {}, timers = [], did = [];
+  const element = () => ({ children: [], style: {}, dataset: {}, on: {}, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, click() { did.push('file window'); },
     append(...items) { this.children.push(...items); }, appendChild(item) { this.children.push(item); },
     replaceChildren(...items) { this.children = items; }, addEventListener(name, fn) { this.on[name] = fn; } });
   const document = { getElementById: id => id === 'bs-toast' ? document.toast : nodes[id] ??= element(), createElement: element, createTextNode: text => text,
     querySelectorAll: () => [], documentElement: element(), body: { appendChild(node) { document.toast = node; } } };
-  const chrome = { runtime: { getURL: name => name, async sendMessage() {} }, storage: { sync: area,
+  const chrome = { runtime: { getURL: name => name, async sendMessage() {}, ...(firefox && { async getBrowserInfo() {} }) },
+    tabs: { async create({ url }) { did.push(url); } }, storage: { sync: area,
     local: { async get() { return { engineStats: { google: [Date.now()], custom_gone: [Date.now()] } }; } }, session: { async get() { return {}; } } } };
-  const ctx = vm.createContext({ chrome, document, URL, structuredClone, TextEncoder, console, clearTimeout() {},
+  const ctx = vm.createContext({ chrome, document, location: { hash }, window: { close() { did.push('closed'); } }, URL, structuredClone, TextEncoder, console, clearTimeout() {},
     setTimeout(fn, ms) { timers.push(ms); }, fetch: async () => ({ json: async () => [{ id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' }] }) });
   runScripts(ctx, 'store.js', 'popup.js');
   await settle();
-  return { nodes, timers, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
+  return { nodes, timers, did, saved: () => plain(area.stored), run: code => vm.runInContext(code, ctx),
     toast: () => document.toast.children.map(child => child.textContent || child).join(' '),
     async click(node, name = 'click', event = {}) { await node.on[name](event); await settle(); },
     undo() { return this.click(document.toast.children[1]); } };
@@ -436,6 +437,17 @@ for (const [what, change, message, after] of [
     assert.deepEqual(page.saved(), before);
     assert.deepEqual(plain(page.run('settings')), before);
     assert.equal(page.toast(), 'Restored');
+  });
+}
+for (const [where, options, expected] of [
+  ['the Firefox popup, which closes when a file window opens', { firefox: true }, ['popup.html#import', 'closed']],
+  ['the tab Firefox imports from', { firefox: true, hash: '#import' }, ['file window']],
+  ['the Chrome popup', {}, ['file window']],
+]) {
+  test(`Import in ${where}`, async () => {
+    const page = await settingsPage({}, options);
+    await page.click(page.nodes.importConfig);
+    assert.deepEqual(page.did, expected);
   });
 }
 test('no setting mentions an engine once it is removed', async () => {
