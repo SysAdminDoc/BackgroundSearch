@@ -279,14 +279,22 @@ test('concurrent engine usage is not lost', async () => {
 });
 
 // Runs Search All in a tab strip that puts each new tab where the browser would.
-async function searchAll(sync, pinned = 0) {
+async function searchAll(sync, { pinned = 0, afterFive } = {}) {
   const strip = [{ id: 1 }, { id: 90 }], grouped = [];
+  let count = 0;
   const bg = background({ cold: true, sync: { searchAll: true, ...sync }, tabs: {
     async create(opts) {
       // Firefox puts a tab with an opener and no position beside that opener.
-      const index = Math.min(Math.max(opts.index ?? 1, pinned), strip.length), tab = { id: strip.length + 10, url: opts.url, index };
+      if (opts.openerTabId && !strip.some(tab => tab.id === opts.openerTabId && !tab.windowId)) throw new Error('The opener has to be in the same window');
+      const index = Math.min(Math.max(opts.index ?? 1, pinned), strip.length), tab = { id: ++count + 100, url: opts.url };
       strip.splice(index, 0, tab);
-      return { ...tab };
+      if (count === 5) afterFive?.(strip);
+      return { ...tab, index };
+    },
+    async get(id) {
+      const index = strip.findIndex(tab => tab.id === id);
+      if (index < 0) throw new Error(`No tab with id: ${id}`);
+      return { windowId: 1, ...strip[index], index };
     },
     async update() {}, async group(opts) { grouped.push(...opts.tabIds); return 1; },
   } });
@@ -301,8 +309,18 @@ test('Search All opens its results in the order of the engine list', async () =>
   assert.deepEqual((await searchAll({ enabledEngines })).hosts, [1, ...hosts, 90]);
   assert.deepEqual((await searchAll({ enabledEngines, fgEngines: ['bing', 'brave'] })).hosts, [1, ...hosts, 90]);
   assert.deepEqual((await searchAll({ enabledEngines, tabPlacement: 'end' })).hosts, [1, 90, ...hosts]);
-  assert.deepEqual((await searchAll({ enabledEngines }, 2)).hosts, [1, 90, ...hosts], 'with two pinned tabs in front');
+  assert.deepEqual((await searchAll({ enabledEngines }, { pinned: 2 })).hosts, [1, 90, ...hosts], 'with two pinned tabs in front');
   assert.equal((await searchAll({ enabledEngines })).grouped.length, 7);
+  for (const [what, afterFive, expected, tabPlacement] of [
+    ['the page is closed', strip => strip.splice(0, 1), [...hosts, 90]],
+    ['a tab opens before the results', strip => strip.splice(0, 0, { id: 91 }), [91, 1, ...hosts, 90]],
+    ['the page is moved to the end', strip => strip.push(...strip.splice(0, 1)), [...hosts, 90, 1]],
+    ['the page is moved to another window', strip => { strip[0].windowId = 2; }, [1, ...hosts, 90]],
+    ['the last result is closed', strip => strip.splice(5, 1), [1, ...hosts.slice(0, 4), ...hosts.slice(5), 90]],
+    ['a tab opens at the end', strip => strip.push({ id: 91 }), [1, 90, ...hosts.slice(0, 5), 91, ...hosts.slice(5)], 'end'],
+  ]) {
+    assert.deepEqual((await searchAll({ enabledEngines, tabPlacement }, { afterFive })).hosts, expected, `when ${what} halfway`);
+  }
 });
 test('searches from a private window leave nothing behind', async () => {
   for (const [incognito, expected] of [[true, []], [false, ['github', 'google']]]) {
