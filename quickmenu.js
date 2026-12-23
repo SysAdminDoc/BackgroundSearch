@@ -7,6 +7,7 @@
   let enabled = false;
   let engines = [];
   let enabledIds = [];
+  let searchAll = false;
   let menuEl = null;
   let shadow = null;
   let loads = 0;
@@ -19,6 +20,7 @@
     enabled = false;
     const data = await readSynced(api.storage.sync, {
       quickMenu: false,
+      searchAll: false,
       enabledEngines: ["google"],
       customEngines: [],
       engineOrder: [],
@@ -29,6 +31,7 @@
     if (load !== loads) return; // The settings changed again in the meantime.
     if (!Array.isArray(builtIn)) throw new Error('Could not load search engines.');
     enabledIds = data.enabledEngines;
+    searchAll = data.searchAll;
     const custom = data.customEngines || [];
     const all = [...builtIn, ...custom];
     const order = data.engineOrder || [];
@@ -74,32 +77,40 @@
     document.documentElement.appendChild(menuEl);
   }
 
+  // Only packaged icons are drawn, so no site is asked for one.
+  function drawIcon(engine) {
+    const isCustom = engine.id.startsWith("custom_");
+    const icon = document.createElement(isCustom ? "span" : "img");
+    if (isCustom) {
+      icon.style.backgroundColor = engine.color || "#89b4fa";
+      icon.textContent = engine.name.charAt(0);
+    } else {
+      icon.src = engine.icon;
+      icon.alt = "";
+    }
+    return icon;
+  }
+
   function showMenu(x, y, selectedText) {
-    const active = engines.filter((e) => enabledIds.includes(e.id)).slice(0, 12);
+    const active = engines.filter((e) => enabledIds.includes(e.id));
     if (!active.length) return hideMenu();
+    const choices = active.slice(0, 12);
+    // Like the item in the right-click menu, this uses every enabled engine, not only the ones shown here.
+    if (searchAll && active.length > 1) choices.push({ id: "search_all", name: `all ${active.length} engines` });
     if (!menuEl) createMenu();
     const menu = shadow.getElementById("menu");
     menu.replaceChildren();
     returnTo = document.activeElement;
 
-    for (const engine of active) {
+    for (const engine of choices) {
       const btn = document.createElement("button");
       btn.className = "qm-btn";
       btn.tabIndex = menu.children.length ? -1 : 0;
       btn.title = engine.name;
       btn.setAttribute('aria-label', `Search ${engine.name}`);
 
-      // Only packaged icons are drawn, so no site is asked for one.
-      const isCustom = engine.id.startsWith("custom_");
-      const icon = document.createElement(isCustom ? "span" : "img");
-      if (isCustom) {
-        icon.style.backgroundColor = engine.color || "#89b4fa";
-        icon.textContent = engine.name.charAt(0);
-      } else {
-        icon.src = engine.icon;
-        icon.alt = "";
-      }
-      btn.append(icon, engine.name);
+      if (engine.id === "search_all") btn.append(`Search ${engine.name}`);
+      else btn.append(drawIcon(engine), engine.name);
 
       btn.addEventListener("click", async (e) => {
         e.stopPropagation();
@@ -219,7 +230,7 @@
     if (areaName && areaName !== "sync") return;
     // A long list is saved in parts, as in "customEngines.2".
     const changed = Object.keys(changes).map(key => key.split('.')[0]);
-    if (['quickMenu', 'enabledEngines', 'customEngines', 'engineOrder'].some(key => changed.includes(key))) {
+    if (['quickMenu', 'searchAll', 'enabledEngines', 'customEngines', 'engineOrder'].some(key => changed.includes(key))) {
       hideMenu();
       loadConfig().catch(error => console.error('BackgroundSearch settings could not load', error));
     }

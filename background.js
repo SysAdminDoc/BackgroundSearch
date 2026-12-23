@@ -600,54 +600,7 @@ async function onMenuClick(info, tab) {
   const text = (info.selectionText || info.linkUrl || "").trim();
   if (!text) return;
 
-  const query = encodeURIComponent(text);
-
-  if (info.menuItemId === "search_all") {
-    const enabled = getAllEngines().filter((e) => settings.enabledEngines.includes(e.id));
-    const tabIds = [];
-    const BATCH = 5;
-    let i = 0;
-    const inSameWindow = async (id) => { const found = await getTab(id); return found?.windowId === tab.windowId ? found : null; };
-    const openBatch = async () => {
-      const batch = enabled.slice(i, i + BATCH);
-      for (const eng of batch) {
-        const url = expandTemplate(eng.url, query, tab);
-        try { const u = new URL(url); if (!["http:", "https:"].includes(u.protocol)) continue; } catch { continue; }
-        let navUrl = url;
-        if (eng.method === "POST") {
-          const postBody = expandTemplate(eng.postParams || "q=%s", query, tab);
-          navUrl = api.runtime.getURL("post.html") + "#action=" + encodeURIComponent(url) + "&" + postBody;
-        }
-        const isFg = (settings.fgEngines || []).includes(eng.id);
-        const opts = { url: navUrl, active: isFg };
-        if (tab) {
-          // Each result goes after the one before it, so they read in the order of the engine list. Ask where that one
-          // is: the browser puts it past any pinned tabs, and the user may have moved or closed tabs since.
-          const opener = await inSameWindow(tab.id);
-          let last = null;
-          for (let n = tabIds.length - 1; n >= 0 && !last; n--) last = await inSameWindow(tabIds[n]);
-          if (opener) opts.openerTabId = opener.id;
-          if (last || opener) Object.assign(opts, { windowId: tab.windowId, index: resultIndex(last || opener) });
-        }
-        const created = await createResultTab(opts);
-        tabIds.push(created.id);
-        if (!isFg) { bgTabCount++; updateBadge(); }
-        trackEngineUse(eng.id, tab);
-      }
-      i += BATCH;
-      if (i < enabled.length) { setTimeout(() => openBatch().catch(reportFailure), 100); return; }
-      if (!tabIds.length) throw new Error("No engine has an address that works");
-      if (settings.groupResults && tabIds.length > 1 && api.tabs.group && api.tabGroups?.update) {
-        try {
-          const groupId = await api.tabs.group({ tabIds });
-          const label = text.length > 20 ? text.slice(0, 20) + "..." : text;
-          await api.tabGroups.update(groupId, { title: `BS: ${label}`, color: "blue" });
-        } catch {}
-      }
-    };
-    await openBatch();
-    return;
-  }
+  if (info.menuItemId === "search_all") return searchAllEngines(text, tab);
 
   const engineId = info.menuItemId.replace("search_", "");
   const engine = getAllEngines().find((e) => e.id === engineId);
@@ -655,6 +608,53 @@ async function onMenuClick(info, tab) {
 
   const lines = settings.searchLines && info.selectionText && tab ? await readSelection(tab.id, info.frameId) : "";
   await searchText(engine, lines || text, tab);
+}
+
+async function searchAllEngines(text, tab) {
+  const query = encodeURIComponent(text);
+  const enabled = getAllEngines().filter((e) => settings.enabledEngines.includes(e.id));
+  const tabIds = [];
+  const BATCH = 5;
+  let i = 0;
+  const inSameWindow = async (id) => { const found = await getTab(id); return found?.windowId === tab.windowId ? found : null; };
+  const openBatch = async () => {
+    const batch = enabled.slice(i, i + BATCH);
+    for (const eng of batch) {
+      const url = expandTemplate(eng.url, query, tab);
+      try { const u = new URL(url); if (!["http:", "https:"].includes(u.protocol)) continue; } catch { continue; }
+      let navUrl = url;
+      if (eng.method === "POST") {
+        const postBody = expandTemplate(eng.postParams || "q=%s", query, tab);
+        navUrl = api.runtime.getURL("post.html") + "#action=" + encodeURIComponent(url) + "&" + postBody;
+      }
+      const isFg = (settings.fgEngines || []).includes(eng.id);
+      const opts = { url: navUrl, active: isFg };
+      if (tab) {
+        // Each result goes after the one before it, so they read in the order of the engine list. Ask where that one
+        // is: the browser puts it past any pinned tabs, and the user may have moved or closed tabs since.
+        const opener = await inSameWindow(tab.id);
+        let last = null;
+        for (let n = tabIds.length - 1; n >= 0 && !last; n--) last = await inSameWindow(tabIds[n]);
+        if (opener) opts.openerTabId = opener.id;
+        if (last || opener) Object.assign(opts, { windowId: tab.windowId, index: resultIndex(last || opener) });
+      }
+      const created = await createResultTab(opts);
+      tabIds.push(created.id);
+      if (!isFg) { bgTabCount++; updateBadge(); }
+      trackEngineUse(eng.id, tab);
+    }
+    i += BATCH;
+    if (i < enabled.length) { setTimeout(() => openBatch().catch(reportFailure), 100); return; }
+    if (!tabIds.length) throw new Error("No engine has an address that works");
+    if (settings.groupResults && tabIds.length > 1 && api.tabs.group && api.tabGroups?.update) {
+      try {
+        const groupId = await api.tabs.group({ tabIds });
+        const label = text.length > 20 ? text.slice(0, 20) + "..." : text;
+        await api.tabGroups.update(groupId, { title: `BS: ${label}`, color: "blue" });
+      } catch {}
+    }
+  };
+  await openBatch();
 }
 
 // Settings Sync
@@ -685,6 +685,10 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     (async () => {
       await whenReady();
       await loadSettings();
+      if (msg.engineId === "search_all" && settings.searchAll) {
+        await searchAllEngines(msg.text.trim(), sender.tab);
+        return { ok: true };
+      }
       const engine = getAllEngines().find(e => e.id === msg.engineId && settings.enabledEngines.includes(e.id));
       if (!engine || typeof msg.text !== 'string' || !msg.text.trim()) throw new Error('Choose an enabled search engine.');
       const tab = sender.tab || (await api.tabs.query({ active: true, currentWindow: true }))[0];

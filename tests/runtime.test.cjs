@@ -172,6 +172,29 @@ test('the Quick Menu opens when Shift comes up after a keyboard selection, and c
   page.key('keydown', { key: 'Escape' });
   assert.equal(page.isOpen(), false);
 });
+test('Search All has one button in the Quick Menu, and it opens what the menu item opens', async () => {
+  const enabledEngines = Array.from({ length: 14 }, (_, i) => `custom_${i}`), customEngines = enabledEngines.map(id => ({ id, name: id, url: `https://${id.replace('_', '-')}.example/?q=%s` }));
+  const page = await quickMenu({ sync: { quickMenu: true, searchAll: true, enabledEngines, customEngines } });
+  await page.select();
+  assert.deepEqual([page.buttons().length, page.buttons()[12].title, page.buttons()[12].children], [13, 'all 14 engines', ['Search all 14 engines']]);
+  await page.press(page.buttons()[12]);
+  const asked = page.messages.at(-1);
+  assert.deepEqual([asked.type, asked.engineId, asked.text], ['quickMenuSearch', 'search_all', 'css grid']);
+  const opened = async start => {
+    const bg = background({ cold: true, faster: 20, sync: { searchAll: true, enabledEngines, customEngines } });
+    await start(bg);
+    for (let tries = 0; tries < 40 && bg.calls.length < 14; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+    return plain(bg.calls);
+  };
+  const fromMenu = await opened(bg => bg.run(`onMenuClick({ menuItemId: 'search_all', selectionText: 'css grid' }, ${JSON.stringify(readingTab)})`));
+  assert.equal(fromMenu.length, 14);
+  assert.deepEqual(await opened(bg => new Promise(resolve => bg.events.message(asked, { tab: readingTab }, resolve))), fromMenu);
+  for (const sync of [{ searchAll: true, enabledEngines: ['google'] }, { searchAll: false, enabledEngines: ['google', 'github'] }]) {
+    const without = await quickMenu({ sync: { quickMenu: true, ...sync } });
+    await without.select();
+    assert.equal(without.buttons().length, sync.enabledEngines.length);
+  }
+});
 test('the Quick Menu stays away when no engine is on', async () => {
   const page = await quickMenu({ sync: { quickMenu: true, enabledEngines: [] } });
   await page.select();
