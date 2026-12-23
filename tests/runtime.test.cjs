@@ -130,8 +130,9 @@ async function quickMenu({ sync = { quickMenu: true, enabledEngines: ['google', 
     attachShadow() { this.shadow = element('shadow'); this.shadow.getElementById = () => this.shadow.children.find(node => node.id === 'menu'); return this.shadow; } });
   const document = { ...element('document'), createElement: element, createTextNode: text => ({ text }), documentElement: element('html') };
   const window = { innerWidth: 1000, innerHeight: 800, getSelection: () => 'css grid' };
-  let changed;
-  const chrome = { storage: { sync: { async get(defaults) { return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
+  let changed, broken;
+  page.failReads = () => { broken = true; };
+  const chrome = { storage: { sync: { async get(defaults) { if (broken) throw new Error('No answer'); return { ...defaults, ...sync }; } }, onChanged: { addListener(fn) { changed = fn; } } },
     runtime: { async sendMessage(msg) { messages.push(msg); await new Promise(resolve => setTimeout(resolve, wait)); return msg.type === 'getEngines' ? JSON.parse(fs.readFileSync(path.join(root, 'engines.json'), 'utf8')) : reply; } } };
   runScripts(vm.createContext({ chrome, document, window, URL, setTimeout, structuredClone, console: { error() {} } }), 'store.js', 'quickmenu.js');
   const pause = () => new Promise(resolve => setTimeout(resolve, 30));
@@ -157,6 +158,13 @@ test('turning the Quick Menu off while it is still loading keeps it off', async 
   await page.set({ quickMenu: true });
   await page.set({ quickMenu: false });
   await new Promise(resolve => setTimeout(resolve, 100));
+  await page.select();
+  assert.equal(page.buttons().length, 0);
+});
+test('turning the Quick Menu off counts at once, even if the settings cannot be read', async () => {
+  const page = await quickMenu();
+  page.failReads();
+  await page.set({ quickMenu: false });
   await page.select();
   assert.equal(page.buttons().length, 0);
 });

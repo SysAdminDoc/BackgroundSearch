@@ -13,13 +13,13 @@
 
   async function loadConfig() {
     const load = ++loads;
+    enabled = false;
     const data = await readSynced(api.storage.sync, {
       quickMenu: false,
       enabledEngines: ["google"],
       customEngines: [],
       engineOrder: [],
     });
-    enabled = false;
     // Asking for the engines starts the background script, so pages only do it when the menu is on.
     if (!data.quickMenu) return;
     const builtIn = await api.runtime.sendMessage({ type: 'getEngines' });
