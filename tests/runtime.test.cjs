@@ -1147,6 +1147,24 @@ for (const firefox of [false, true]) {
     await view.endsOn(1);
   });
 }
+for (const firefox of [false, true]) for (const cold of [false, true]) {
+  test(`a popup window a page opens keeps focus (${firefox ? 'Firefox' : 'Chromium'}, script ${cold ? 'waking' : 'running'})`, async () => {
+    const small = { id: 20, windowId: 2, index: 0, active: true, openerTabId: 1, url: PAGE }, moved = [];
+    const bg = background({ firefox, cold, tabs: {
+      async query({ windowId } = {}) { return [readingTab, small].filter(tab => windowId === undefined || tab.windowId === windowId); },
+      async get(id) { return id === 20 ? small : readingTab; },
+      async update(id) { moved.push(id); },
+    } });
+    if (!cold) bg.events.activated({ tabId: 1, windowId: 1 });
+    bg.events.created({ ...small, url: firefox ? 'about:blank' : '', pendingUrl: PAGE });
+    bg.events.activated({ tabId: 20, windowId: 2 });
+    bg.events.linkTarget({ tabId: 20, sourceTabId: 1, url: PAGE });
+    bg.events.committed({ tabId: 20, frameId: 0, url: PAGE, transitionType: 'link' });
+    await settle();
+    assert.deepEqual(moved, []);
+    assert.equal(bg.run('lastActiveTabs.get(2)'), 20);
+  });
+}
 test('switching tabs in another window leaves an undecided tab alone', async () => {
   const view = openWindow();
   view.open(7, PAGE, 1);

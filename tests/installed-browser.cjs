@@ -211,6 +211,16 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   await delay(500);
   assert.equal(await activeTabUrl(), origin + '/', 'A link opened in its own tab took focus from the reading page');
   passed('A link that opens its own tab stays behind the reading page');
+  const [pageWindow] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => { window.open('/next?small', 'small', 'popup,width=400,height=300'); })]);
+  await delay(700);
+  const popupWindow = await worker.evaluate(async url => {
+    const [tab] = await chrome.tabs.query({ url }), { type } = await chrome.windows.get(tab.windowId);
+    return { type, active: tab.active, focused: (await chrome.windows.getLastFocused()).id === tab.windowId };
+  }, `${origin}/next?small`);
+  assert.deepEqual(popupWindow, { type: 'popup', active: true, focused: true });
+  await pageWindow.close();
+  await page.bringToFront();
+  passed('A popup window a page opens keeps focus');
   const browserSession = await context.browser().newBrowserCDPSession();
   await browserSession.send('Target.createTarget', { url: 'chrome://newtab/' });
   await waitFor(async () => /^chrome:\/\/(newtab|new-tab-page)\//.test(await activeTabUrl()), 'New Tab page never became the active tab');
