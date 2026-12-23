@@ -182,6 +182,30 @@ test('concurrent engine usage is not lost', async () => {
   assert.equal(bg.stored.local.engineStats.github.length, 1);
 });
 
+// Runs Search All in a tab strip that puts each new tab where the browser would.
+async function searchAll(sync) {
+  const strip = [{ id: 1 }, { id: 90 }], grouped = [];
+  const bg = background({ cold: true, sync: { searchAll: true, ...sync }, tabs: {
+    async create(opts) {
+      const tab = { id: strip.length + 10, url: opts.url };
+      strip.splice(opts.index ?? strip.length, 0, tab);
+      return tab;
+    },
+    async update() {}, async group(opts) { grouped.push(...opts.tabIds); return 1; },
+  } });
+  bg.run('chrome.tabGroups = { async update() {} }');
+  bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css grid' }, readingTab);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  return { hosts: strip.map(tab => tab.url ? new URL(tab.url).hostname : tab.id), grouped };
+}
+test('Search All opens its results in the order of the engine list', async () => {
+  const enabledEngines = ['google', 'bing', 'duckduckgo', 'yahoo', 'brave', 'ecosia', 'startpage'];
+  const hosts = ['www.google.com', 'www.bing.com', 'duckduckgo.com', 'search.yahoo.com', 'search.brave.com', 'www.ecosia.org', 'www.startpage.com'];
+  assert.deepEqual((await searchAll({ enabledEngines })).hosts, [1, ...hosts, 90]);
+  assert.deepEqual((await searchAll({ enabledEngines, fgEngines: ['bing', 'brave'] })).hosts, [1, ...hosts, 90]);
+  assert.deepEqual((await searchAll({ enabledEngines, tabPlacement: 'end' })).hosts, [1, 90, ...hosts]);
+  assert.equal((await searchAll({ enabledEngines })).grouped.length, 7);
+});
 test('POST navigation expands query and page fields without executing non-web URLs', () => {
   const bg = background();
   const value = bg.run(`engineNavigationUrl({url:'https://search.test/?query=%s',method:'POST',postParams:'q=%s&source=%host'}, 'A & B', {url:'https://docs.test/page'})`);

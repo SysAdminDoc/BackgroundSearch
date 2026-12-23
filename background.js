@@ -480,7 +480,9 @@ async function createResultTab(options) {
   return created;
 }
 
-api.contextMenus.onClicked.addListener(async (info, tab) => {
+api.contextMenus.onClicked.addListener(onMenuClick);
+
+async function onMenuClick(info, tab) {
   await whenReady();
   if (info.menuItemId === "bs_clipboard" && tab?.id) {
     try {
@@ -533,7 +535,8 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
         }
         const isFg = (settings.fgEngines || []).includes(eng.id);
         const opts = { url: navUrl, active: isFg, openerTabId: tab?.id };
-        if (!isFg && settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
+        // Each result goes after the one before it, so they read in the order of the engine list.
+        if (settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1 + tabIds.length;
         const created = await createResultTab(opts);
         tabIds.push(created.id);
         if (!isFg) { bgTabCount++; updateBadge(); }
@@ -558,7 +561,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!engine) return;
 
   await searchWithEngine(engine, text, tab);
-});
+}
 
 // â”€â”€ Settings Sync â”€â”€
 
