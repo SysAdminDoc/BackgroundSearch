@@ -11,7 +11,7 @@ function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs
   const events = {};
   const event = name => ({ addListener(fn) { events[name] = fn; } });
   const calls = [], menus = [];
-  const stored = { sync, local: {} };
+  const stored = { sync, local: {}, session: {} };
   const engines = fs.readFileSync(path.join(root, 'engines.json'), 'utf8');
   const storage = area => ({
     async get(defaults) { return { ...(defaults || {}), ...structuredClone(stored[area]) }; },
@@ -32,7 +32,7 @@ function background({ firefox = false, cold = false, faster = 1, sync = {}, tabs
     windows: { async create(opts) { calls.push(opts); return { id: 2 }; } },
     action, contextMenus: { onClicked: event('contextClick'), async removeAll() { menus.length = 0; }, create(opts) { menus.push(opts); } },
     omnibox: { onInputChanged: event('suggest'), onInputEntered: event('omnibox'), setDefaultSuggestion() {} },
-    storage: { sync: storage('sync'), local: storage('local'), onChanged: event('storage') },
+    storage: { sync: storage('sync'), local: storage('local'), session: storage('session'), onChanged: event('storage') },
   };
   const ctx = vm.createContext({ chrome, URL, URLSearchParams, console, clearTimeout,
     setTimeout: (fn, ms, ...args) => setTimeout(fn, ms / faster, ...args),
@@ -250,6 +250,36 @@ test('engine and group names show in menus the way they were typed', async () =>
   assert.equal(title('group_grp_1'), 'Q&A %s');
   assert.equal(title('search_google'), 'Google');
   assert.equal(title('bs_parent'), 'BackgroundSearch "SELECTED"');
+});
+for (const [what, result, expected] of [
+  ['a page without clipboard access, such as one on http', () => [{ result: null }], /doesn't let the clipboard be read/],
+  ['a browser page that takes no scripts', () => { throw new Error('Cannot access a chrome:// URL'); }, /doesn't let the clipboard be read/],
+  ['an empty clipboard', () => [{ result: { text: ' ' } }], /no text on the clipboard/],
+  ['text on the clipboard', () => [{ result: { text: 'css grid' } }], null],
+]) {
+  test(`clipboard search says what happened with ${what}`, async () => {
+    const badges = [];
+    const bg = background({ cold: true, action: { setBadgeText: ({ text }) => badges.push(text) } });
+    bg.ctx.injected = result;
+    bg.run('chrome.scripting = { async executeScript() { return injected(); } }');
+    await bg.run(`onMenuClick({ menuItemId: 'bs_clipboard' }, ${JSON.stringify(readingTab)})`);
+    if (expected) {
+      assert.match(bg.stored.session.problem, expected);
+      assert.equal(badges.at(-1), '!');
+      assert.deepEqual(urls(bg), []);
+    } else {
+      assert.equal(bg.stored.session.problem, undefined);
+      assert.deepEqual(urls(bg), ['https://www.google.com/search?q=css%20grid']);
+    }
+  });
+}
+test('reverse image search explains an image it cannot send', async () => {
+  for (const [srcUrl, sent] of [['data:image/png;base64,AAAA', 0], ['blob:https://example.org/1', 0], ['https://example.org/a.png', 1]]) {
+    const bg = background({ cold: true });
+    await bg.run(`onMenuClick({ menuItemId: 'img_tineye', srcUrl: '${srcUrl}' }, ${JSON.stringify(readingTab)})`);
+    assert.equal(urls(bg).length, sent, srcUrl);
+    assert.equal(/part of the page itself/.test(bg.stored.session.problem), !sent, srcUrl);
+  }
 });
 test('POST navigation expands query and page fields without executing non-web URLs', () => {
   const bg = background();

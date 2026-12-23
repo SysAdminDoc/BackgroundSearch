@@ -91,6 +91,14 @@ function updateBadge() {
   callOptional(api.action, "setBadgeTextColor", { color: "#1e1e2e" });
 }
 
+// Say why something the user asked for didn't happen: a mark on the toolbar button, and the reason in the popup.
+async function showProblem(message) {
+  callOptional(api.action, "setBadgeText", { text: "!" });
+  callOptional(api.action, "setBadgeBackgroundColor", { color: "#f38ba8" });
+  callOptional(api.action, "setBadgeTextColor", { color: "#1e1e2e" });
+  await api.storage.session?.set({ problem: message });
+}
+
 function callOptional(target, method, args) {
   if (!target?.[method]) return;
   try {
@@ -100,12 +108,15 @@ function callOptional(target, method, args) {
 }
 
 async function readClipboardText(tabId) {
-  if (!api.scripting?.executeScript) return "";
-  const results = await api.scripting.executeScript({
+  // Chrome drops errors from injected code, so the page has to report back whether the text could be read.
+  const [{ result }] = await api.scripting.executeScript({
     target: { tabId },
-    func: () => navigator.clipboard.readText(),
+    func: async () => {
+      try { return { text: await navigator.clipboard.readText() }; } catch { return null; }
+    },
   });
-  return results?.[0]?.result || "";
+  if (!result) throw new Error('The page did not allow it.');
+  return result.text;
 }
 
 // â”€â”€ Site Rule Matching â”€â”€
@@ -283,6 +294,13 @@ api.tabs.onRemoved.addListener((tabId) => {
 
 // â”€â”€ Context Menu Search â”€â”€
 
+const IMAGE_ENGINES = [
+  { id: "img_google", name: "Google", url: "https://lens.google.com/uploadbyurl?url=%s" },
+  { id: "img_yandex", name: "Yandex", url: "https://yandex.com/images/search?rpt=imageview&url=%s" },
+  { id: "img_tineye", name: "TinEye", url: "https://tineye.com/search?url=%s" },
+  { id: "img_bing", name: "Bing", url: "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:%s" },
+];
+
 function getAllEngines() {
   const all = [...ENGINES, ...(settings.customEngines || [])];
   const order = settings.engineOrder || [];
@@ -331,14 +349,8 @@ async function buildContextMenus() {
   if (enabled.length === 0 && !settings.searchEnabled) return;
 
   if (settings.searchEnabled) {
-    const REVERSE_ENGINES = [
-      { id: "img_google", name: "Google", url: "https://lens.google.com/uploadbyurl?url=%s" },
-      { id: "img_yandex", name: "Yandex", url: "https://yandex.com/images/search?rpt=imageview&url=%s" },
-      { id: "img_tineye", name: "TinEye", url: "https://tineye.com/search?url=%s" },
-      { id: "img_bing",   name: "Bing",   url: "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:%s" },
-    ];
     api.contextMenus.create({ id: "bs_img_parent", title: "Reverse image search", contexts: ["image"] });
-    for (const eng of REVERSE_ENGINES) {
+    for (const eng of IMAGE_ENGINES) {
       api.contextMenus.create({ id: eng.id, parentId: "bs_img_parent", title: eng.name, contexts: ["image"] });
     }
   }
@@ -492,26 +504,24 @@ api.contextMenus.onClicked.addListener(onMenuClick);
 async function onMenuClick(info, tab) {
   await whenReady();
   if (info.menuItemId === "bs_clipboard" && tab?.id) {
+    const engine = getOmniboxEngine();
+    if (!engine) return showProblem("Turn on a search engine first.");
+    let clipText;
     try {
-      const clipText = await readClipboardText(tab.id);
-      if (!clipText) return;
-      const engine = getOmniboxEngine();
-      if (!engine) return;
-      await searchWithEngine(engine, clipText, tab);
-    } catch {}
+      clipText = await readClipboardText(tab.id);
+    } catch {
+      return showProblem("This page doesn't let the clipboard be read. Select the text and right-click it instead.");
+    }
+    if (!clipText.trim()) return showProblem("There's no text on the clipboard.");
+    await searchWithEngine(engine, clipText, tab);
     return;
   }
 
   if (info.menuItemId.startsWith("img_") && info.srcUrl) {
-    const REVERSE = {
-      img_google: "https://lens.google.com/uploadbyurl?url=%s",
-      img_yandex: "https://yandex.com/images/search?rpt=imageview&url=%s",
-      img_tineye: "https://tineye.com/search?url=%s",
-      img_bing: "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:%s",
-    };
-    const tmpl = REVERSE[info.menuItemId];
-    if (tmpl) {
-      const url = tmpl.replace("%s", encodeURIComponent(info.srcUrl));
+    const engine = IMAGE_ENGINES.find((e) => e.id === info.menuItemId);
+    if (engine) {
+      if (!isWebUrl(info.srcUrl)) return showProblem("That image is part of the page itself, so an image search can't fetch it.");
+      const url = engine.url.replace("%s", encodeURIComponent(info.srcUrl));
       const opts = { url, active: false, openerTabId: tab?.id };
       if (settings.tabPlacement !== "end" && tab) opts.index = tab.index + 1;
       api.tabs.create(opts);

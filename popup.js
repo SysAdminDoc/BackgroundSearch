@@ -61,6 +61,16 @@ async function load() {
   renderEngines();
 }
 
+// The background script leaves a note here when something the user asked for couldn't be done.
+async function showProblem() {
+  const { problem } = await api.storage.session.get({ problem: "" });
+  if (!problem) return;
+  const note = document.getElementById("problem");
+  note.textContent = problem;
+  note.hidden = false;
+  await api.storage.session.remove("problem");
+}
+
 function escHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -830,4 +840,5 @@ load().then(() => {
   renderGroups();
   renderSiteRules();
   renderTopEngines();
+  showProblem();
 });
