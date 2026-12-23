@@ -36,6 +36,7 @@ const DEFAULTS = {
   bgTabsEnabled: true,
   searchEnabled: true,
   searchAll: false,
+  groupResults: true,
   tabPlacement: "next",
   omniboxEngineId: "",
   enabledEngines: ["google"],
@@ -609,7 +610,7 @@ async function onMenuClick(info, tab) {
       i += BATCH;
       if (i < enabled.length) { setTimeout(() => openBatch().catch(reportFailure), 100); return; }
       if (!tabIds.length) throw new Error("No engine has an address that works");
-      if (tabIds.length > 1 && api.tabs.group && api.tabGroups?.update) {
+      if (settings.groupResults && tabIds.length > 1 && api.tabs.group && api.tabGroups?.update) {
         try {
           const groupId = await api.tabs.group({ tabIds });
           const label = text.length > 20 ? text.slice(0, 20) + "..." : text;

@@ -9,6 +9,7 @@ const DEFAULTS = {
   bgTabsEnabled: true,
   searchEnabled: true,
   searchAll: false,
+  groupResults: true,
   tabPlacement: "next",
   omniboxEngineId: "",
   enabledEngines: ["google"],
@@ -51,6 +52,7 @@ function showSettings() {
   document.getElementById("bgTabsEnabled").checked = settings.bgTabsEnabled;
   document.getElementById("searchEnabled").checked = settings.searchEnabled;
   document.getElementById("searchAll").checked = settings.searchAll || false;
+  document.getElementById("groupResults").checked = settings.groupResults;
   document.getElementById("middleClickCapture").checked = settings.middleClickCapture || false;
   document.getElementById("quickMenu").checked = settings.quickMenu || false;
 
@@ -378,6 +380,11 @@ document.getElementById("disableAll").addEventListener("click", async () => {
 
 document.getElementById("searchAll").addEventListener("change", async (e) => {
   settings.searchAll = e.target.checked;
+  if (!(await save())) return;
+});
+
+document.getElementById("groupResults").addEventListener("change", async (e) => {
+  settings.groupResults = e.target.checked;
   if (!(await save())) return;
 });
 
@@ -816,7 +823,7 @@ function resetSettings(message, keys) {
 }
 
 document.getElementById("resetFeatures").addEventListener("click", () => resetSettings("Features reset",
-  ["bgTabsEnabled", "searchEnabled", "searchAll", "middleClickCapture", "quickMenu", "tabPlacement", "omniboxEngineId", "themeMode", "siteRules"]));
+  ["bgTabsEnabled", "searchEnabled", "searchAll", "groupResults", "middleClickCapture", "quickMenu", "tabPlacement", "omniboxEngineId", "themeMode", "siteRules"]));
 document.getElementById("resetEngines").addEventListener("click", () => resetSettings("Search engines reset",
   ["enabledEngines", "fgEngines", "windowEngines", "customEngines", "engineGroups", "engineGroupMap", "engineOrder"]));
 

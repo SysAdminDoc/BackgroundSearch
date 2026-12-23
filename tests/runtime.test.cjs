@@ -317,7 +317,9 @@ async function searchAll(sync, { pinned = 0, afterFive } = {}) {
   } });
   bg.run('chrome.tabGroups = { async update() {} }');
   bg.events.contextClick({ menuItemId: 'search_all', selectionText: 'css grid' }, readingTab);
-  for (let i = 0; i < 100 && !grouped.length; i++) await new Promise(resolve => setTimeout(resolve, 50));
+  const finished = () => sync.groupResults === false ? count === sync.enabledEngines.length : grouped.length;
+  for (let i = 0; i < 100 && !finished(); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  await settle();
   return { hosts: strip.map(tab => tab.url ? new URL(tab.url).hostname : tab.id), grouped };
 }
 test('Search All opens its results in the order of the engine list', async () => {
@@ -328,6 +330,8 @@ test('Search All opens its results in the order of the engine list', async () =>
   assert.deepEqual((await searchAll({ enabledEngines, tabPlacement: 'end' })).hosts, [1, 90, ...hosts]);
   assert.deepEqual((await searchAll({ enabledEngines }, { pinned: 2 })).hosts, [1, 90, ...hosts], 'with two pinned tabs in front');
   assert.equal((await searchAll({ enabledEngines })).grouped.length, 7);
+  const loose = await searchAll({ enabledEngines, groupResults: false });
+  assert.deepEqual([loose.hosts, loose.grouped], [[1, ...hosts, 90], []], 'with grouping turned off');
   for (const [what, afterFive, expected, tabPlacement] of [
     ['the page is closed', strip => strip.splice(0, 1), [...hosts, 90]],
     ['a tab opens before the results', strip => strip.splice(0, 0, { id: 91 }), [91, 1, ...hosts, 90]],
@@ -557,6 +561,16 @@ for (const [where, options, expected] of [
 }
 const SLOW_RULES = ['(a+)+$', '(a*)*b', '([a-z]+\\.)+example', '(?:a|b+)*c', '(a?){30}a', '((a+)b)+', '(?<name>x+){2,}', '((?:a+))+', '(a{2,5})*', '([)]+)+', '(\\(a+)+', '(a+)+?'];
 const FINE_RULES = ['^(docs|www)\\.example\\.org$', '^([a-z0-9-]+\\.)?example\\.com$', '(ab)+c+', '(?:www\\.)+x', '[(a+)]+', '\\(a+\\)+', '(a{2}\\.)+', '(?=a+)b', '(?<!x+)y', '(?<=a)(b)+', 'a+?b*', '([+*?])+', '(a+)b(c)+', 'a{,3}(b{)+'];
+test('grouping Search All results is on until it is turned off, and Reset turns it on again', async () => {
+  const page = await settingsPage({});
+  assert.equal(page.nodes.groupResults.checked, true);
+  await page.click(page.nodes.groupResults, 'change', { target: { checked: false } });
+  assert.equal(page.saved().groupResults, false);
+  await page.click(page.nodes.importFile, 'change', { target: { files: [{ text: async () => '{"groupResults":false}' }] } });
+  assert.equal(page.nodes.groupResults.checked, false);
+  await page.click(page.nodes.resetFeatures);
+  assert.deepEqual([page.saved().groupResults, page.nodes.groupResults.checked], [true, true]);
+});
 test('a regex rule that repeats inside a repeat is told apart from ordinary ones', async () => {
   const { run } = await settingsPage({});
   const refused = list => list.filter(pattern => { new RegExp(pattern); return run(`hasNestedRepeat(${JSON.stringify(pattern)})`); });
