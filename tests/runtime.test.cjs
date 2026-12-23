@@ -401,6 +401,8 @@ test('wildcard site rules match whole host names', () => {
     ['*docs*example*', 'my-docs.an.example.org', true], ['*ab*ab*', 'xabx.org', false], ['*.org', 'example.com', false], ['a+b.org', 'aab.org', false]]) {
     assert.equal(matches(pattern, host), expected, `${pattern} against ${host}`);
   }
+  // Browsers lower-case the host of a web address, but not of any other kind.
+  assert.equal(bg.run(`settings.siteRules = [{ pattern: '*.example.org', type: 'glob', action: 'fg' }]; compileRules(); matchSiteRule('other://Docs.EXAMPLE.org/page')`), 'fg');
   assert.equal(matches('Example.org', 'example.org', 'exact'), true);
   assert.equal(matches('*.org', 'example.org', 'exact'), false);
   assert.equal(matches('^(docs|www)\\.example\\.org$', 'docs.example.org', 'regex'), true);

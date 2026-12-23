@@ -138,7 +138,7 @@ function compileRules() {
     if (rule.type === "exact") {
       matches = (host) => host === pattern;
     } else if (rule.type === "glob") {
-      matches = (host) => matchesGlob(pattern, host);
+      matches = (host) => matchesGlob(pattern, host.toLowerCase());
     } else if (rule.type === "regex") {
       try { const re = new RegExp(rule.pattern, "i"); matches = (host) => re.test(host); } catch {}
     }
