@@ -10,7 +10,9 @@ const output = path.join(root, 'test-results', `firefox-${Date.now()}`);
 fs.mkdirSync(output, { recursive: true });
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'manifest.firefox.json'), 'utf8'));
 const report = { version, isolatedHeadless: true, checks: [], blocked: [] };
-const proxy = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html', ...(req.url.endsWith('/strict') && {'Content-Security-Policy':"img-src 'none'"})}); res.end('<!doctype html><title>Local Firefox fixture</title><p id="selection">CSS grid layout</p><a id="link" target="_blank" href="/next">Read the next page</a>'); });
+const PARTS = '<!doctype html><title>Parts</title><pre id="parts">alpha\nbeta</pre>';
+const FRAMES = '<!doctype html><title>Frames</title><style>iframe{width:350px;height:220px}</style><iframe src="http://other.test/"></iframe><iframe srcdoc="<p id=selection>CSS grid layout</p>"></iframe>';
+const proxy = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html', ...(req.url.endsWith('/strict') && {'Content-Security-Policy':"img-src 'none'"})}); res.end(req.url.endsWith('/parts') ? PARTS : req.url.endsWith('/frames') ? FRAMES : '<!doctype html><title>Local Firefox fixture</title><p id="selection">CSS grid layout</p><a id="link" target="_blank" href="/next">Read the next page</a>'); });
 proxy.on('connect', (req, socket) => { report.blocked.push(req.url); socket.on('error', error => { if (error.code !== 'ECONNRESET') report.proxyError = error.message; }); socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); });
 let driver;
 // Firefox checks in with Mozilla by itself. Any other host was asked by a page or by the extension.
@@ -261,6 +263,127 @@ try {
   await press(ESCAPE);
   assert.deepEqual([await find('.show', inMenu), await focused()], [[], 'body']);
   report.checks.push('Quick Menu opens in Firefox for a keyboard selection without taking focus, and works with Tab, arrow keys and Escape');
+
+  // Each frame draws its own menu. Selecting in one closes the one before it.
+  await driver.openExtensionPage('http://fixture.test/frames');
+  await delay(1000);
+  const inFrame = async (id, step) => { await driver.request('POST', '/frame', { id }); try { return await step(); } finally { await driver.request('POST', '/frame', { id: null }); } };
+  const menuShown = async () => {
+    const [host] = await find('bs-quickmenu');
+    return Boolean(host) && (await find('.show', `/shadow/${Object.values(await driver.request('GET', `/element/${host}/shadow`))[0]}`)).length === 1;
+  };
+  for (const id of [0, 1]) {
+    await inFrame(id, async () => {
+      const [left, top] = await driver.executeSync("const box = document.getElementById('selection').getBoundingClientRect(); return [Math.round(box.x + 10), Math.round(box.y + box.height / 2)];");
+      await driver.request('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x: left, y: top }, down, up, down, up] }] });
+      await delay(400);
+    });
+    assert.deepEqual([await inFrame(0, menuShown), await inFrame(1, menuShown)], [id === 0, id === 1], `Quick Menu in frame ${id}`);
+  }
+  report.checks.push('The Quick Menu opens in Firefox in the frame that holds the selection and closes in the other');
+
+  // The settings tab does the saving. Then back to a page, where the menus Firefox built get real clicks.
+  const inSettings = async (step, argument) => {
+    const back = await driver.request('GET', '/window');
+    await driver.request('POST', '/window', { handle: importTab });
+    try { return await driver.evaluate(null, step, argument); } finally { await driver.request('POST', '/window', { handle: back }); }
+  };
+  const save = async items => { await inSettings(items => writeSynced(browser.storage.sync, items), items); await delay(500); };
+  await save({ searchAll: false, searchLines: true, editSearch: true, enabledEngines: ['google', 'browser_default'], customEngines: [], siteRules: [] });
+  await driver.openExtensionPage('http://fixture.test/parts');
+  await delay(700);
+  const pageMenu = 'contentAreaContextMenu', menuItem = (menu, id) => `w.document.querySelector('#${menu} [id$="-menuitem-_${id}"]')`;
+  const rightClick = async (menu, id, x, y) => {
+    await driver.request('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x, y }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
+    for (let i = 0; i < 50 && !(await inChrome(`return w.document.getElementById('${menu}').state === 'open';`)); i++) await delay(100);
+    await delay(200);
+    return inChrome(`return Boolean(${menuItem(menu, id)});`);
+  };
+  const closeMenu = menu => inChrome(`w.document.getElementById('${menu}').hidePopup();`);
+  const tabUrls = () => inChrome("return w.gBrowser.tabs.map(tab => [tab.linkedBrowser.currentURI.spec, tab.linkedBrowser.userTypedValue].join(' '));");
+  const chooseForParts = async id => {
+    const [x, y] = await driver.executeSync("const parts = document.getElementById('parts'), box = parts.getBoundingClientRect(); getSelection().selectAllChildren(parts); return [Math.round(box.x + 8), Math.round(box.y + 8)];");
+    assert.ok(await rightClick(pageMenu, id, x, y), `The menu has no ${id}`);
+    await inChrome(`${menuItem(pageMenu, id)}.doCommand();`);
+    await closeMenu(pageMenu);
+  };
+  const opens = async (pattern, label) => {
+    for (let i = 0; i < 50; i++) { if ((await tabUrls()).some(url => pattern.test(url))) return; await delay(100); }
+    throw new Error(`${label}: ${JSON.stringify(await tabUrls())}`);
+  };
+  await chooseForParts('search_google');
+  for (const word of ['alpha', 'beta']) await opens(new RegExp(`google\\.com/search\\?q=${word}(\\s|$)`), `The line "${word}" got no search`);
+  assert.equal(await selectedUrl(), 'http://fixture.test/parts');
+  report.checks.push('A right-click search in Firefox opens one search for each selected line');
+
+  await save({ searchLines: false });
+  const before = (await tabUrls()).length;
+  await chooseForParts('search_browser_default');
+  // Firefox leaves the line break in the text it gives a menu.
+  const bothLines = /^https?:.*alpha(\+|%20|%0D%0A|%0A)beta/;
+  await opens(bothLines, "The browser's own engine did not search");
+  report.defaultEngine = (await tabUrls()).filter(url => bothLines.test(url));
+  assert.deepEqual([(await tabUrls()).length, await selectedUrl()], [before + 1, 'http://fixture.test/parts']);
+  report.checks.push("Firefox's own default engine searches in a background tab");
+
+  await inChrome('w.SidebarController.hide();');
+  await chooseForParts('bs_edit');
+  await inSidebar(`const query = document.getElementById('query');
+    if (query?.value !== 'alpha beta' || document.activeElement !== query || !document.querySelector('#engineSelect option')) return;
+    content.clearInterval(timer);
+    query.value += ' edited';
+    document.getElementById('searchBtn').click();`, 'Edit and search did not open the sidebar');
+  await opens(/alpha%20beta%20edited/, 'The edited text was not searched for');
+  assert.equal(await selectedUrl(), 'http://fixture.test/parts');
+  report.checks.push('Edit and search opens the Firefox sidebar with the text ready to change');
+  // An open sidebar leaves the page too narrow for the clicks below.
+  await inChrome('w.SidebarController.hide();');
+
+  const [tabX, tabY] = await inChrome('const box = w.gBrowser.selectedTab.getBoundingClientRect(); return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)];');
+  await driver.setContext('chrome');
+  await driver.request('POST', '/actions', { actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x: tabX, y: tabY }, { type: 'pointerDown', button: 2 }, { type: 'pointerUp', button: 2 }] }] });
+  await driver.setContext('content');
+  for (let i = 0; i < 50 && !(await inChrome(`return Boolean(${menuItem('tabContextMenu', 'rule_fg')});`)); i++) await delay(100);
+  await inChrome(`${menuItem('tabContextMenu', 'rule_fg')}.doCommand();`);
+  await closeMenu('tabContextMenu');
+  await delay(500);
+  assert.deepEqual(await inSettings(async () => (await readSynced(browser.storage.sync, { siteRules: [] })).siteRules), [{ pattern: 'fixture.test', type: 'exact', action: 'fg' }]);
+  report.checks.push('The menu of a tab in Firefox sets a rule for its site');
+
+  // Nothing here reads the clipboard. Firefox is told to grant without its question, which can't be answered headless.
+  await inChrome("Services.prefs.setBoolPref('extensions.webextOptionalPermissionPrompts', false);");
+  const parts = await driver.request('GET', '/window');
+  const clipboardOffered = async () => { const offered = await rightClick(pageMenu, 'bs_clipboard', 300, 300); await closeMenu(pageMenu); return offered; };
+  const flipClipboard = async on => {
+    await driver.request('POST', '/window', { handle: importTab });
+    await driver.evaluate(null, () => { document.getElementById('advancedSettings').open = true; });
+    const [box] = await find('#clipboardSearch');
+    await driver.request('POST', `/element/${box}/click`, {});
+    for (let i = 0; i < 50 && await driver.evaluate(null, () => browser.permissions.contains({ permissions: ['clipboardRead'] })) !== on; i++) await delay(100);
+    assert.equal(await driver.evaluate(null, () => document.getElementById('clipboardSearch').checked), on);
+    await driver.request('POST', '/window', { handle: parts });
+    await delay(500);
+  };
+  await driver.executeSync('getSelection().removeAllRanges();');
+  assert.equal(await clipboardOffered(), false, 'Clipboard search was offered without being turned on');
+  await flipClipboard(true);
+  assert.equal(await clipboardOffered(), true, 'Clipboard search was not offered once it was on');
+  await flipClipboard(false);
+  assert.equal(await clipboardOffered(), false, 'Clipboard search stayed after it was turned off');
+  report.checks.push('Clipboard search is in the Firefox menu only while its switch is on');
+
+  await driver.request('POST', '/window', { handle: importTab });
+  const steps = await driver.evaluate(null, async () => {
+    const seen = [];
+    for (let i = 0; i < 3; i++) {
+      document.querySelector('[data-engine-id="google"] .bg-badge').click();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      seen.push(document.querySelector('[data-engine-id="google"] .bg-badge').textContent);
+    }
+    return seen;
+  });
+  assert.deepEqual(steps, ['FG', 'WIN', 'BG']);
+  report.checks.push('Firefox, which cannot split a tab for an extension, does not offer BESIDE');
 } catch (error) {
   report.failure = error.stack;
   process.exitCode = 1;

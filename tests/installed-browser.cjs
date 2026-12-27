@@ -16,6 +16,9 @@ const fixture = `<!doctype html><html lang="en"><meta charset="utf-8"><title>A q
 const server = http.createServer((request, response) => {
   response.setHeader('Content-Type', 'text/html'); response.setHeader('Access-Control-Allow-Origin', '*');
   if (request.url === '/strict') response.setHeader('Content-Security-Policy', "img-src 'none'");
+  if (request.url === '/frames') return response.end(`<!doctype html><title>Frames</title><style>iframe{width:320px;height:260px}</style><p id="selection">CSS grid layout</p>
+<iframe name="same" src="/keys"></iframe><iframe name="other" src="http://plain.test/"></iframe><iframe name="inline" srcdoc="<p id='selection'>CSS grid layout</p>"></iframe>`);
+  if (request.url === '/list') return response.end('<!doctype html><title>Parts</title><pre id="parts">alpha\nbeta\n\ngamma</pre><textarea id="box">one\ntwo</textarea>');
   response.end(request.url === '/keys' ? '<!doctype html><title>Keys</title><p id="selection">CSS grid layout</p><input id="notes" value="css grid"><a id="after" href="#after">Next link</a>' : fixture);
 });
 server.on('connect', (request, socket) => {
@@ -56,7 +59,7 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
     proxy: { server: origin, bypass: '127.0.0.1' },
   });
   report.browser = context.browser().version();
-  await context.route('**/*', async route => {
+  const intercept = async route => {
     const url = route.request().url();
     if (url.startsWith(origin) || url.startsWith('chrome-extension:') || url === 'http://plain.test/') return route.continue();
     if (/^https:\/\/(www\.google\.com\/search|github\.com\/search|www\.youtube\.com\/results)/.test(url)) {
@@ -65,7 +68,8 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
     }
     report.outside.push(url);
     return route.abort();
-  });
+  };
+  await context.route('**/*', intercept);
   context.on('page', page => page.on('pageerror', error => report.pageErrors.push({ url: page.url(), message: error.message })));
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
@@ -405,6 +409,148 @@ async function screenshot(page, name) { await delay(300); await page.screenshot(
   assert.equal(resultOrder.hosts.length, 3);
   assert.deepEqual(resultOrder.hosts, resultOrder.engines);
   passed('Search All results open in the order of the engine list');
+
+  // Tabs that a step opened, left to right. They're closed again before the next one.
+  const newTabs = async (step, count) => {
+    const known = await worker.evaluate(async () => (await chrome.tabs.query({})).map(tab => tab.id));
+    const added = () => worker.evaluate(async ids => (await chrome.tabs.query({})).filter(tab => !ids.includes(tab.id)).sort((a, b) => a.index - b.index), known);
+    const loaded = tabs => tabs.length === count && tabs.every(tab => tab.status === 'complete' && tab.url !== 'about:blank');
+    await step();
+    await waitFor(async () => loaded(await added()), `Expected ${count} new tabs that finished loading`).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify((await added()).map(({ url, status }) => ({ url, status })))}`); });
+    await delay(500);
+    const tabs = await added();
+    const reading = await worker.evaluate(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]);
+    return { tabs, words: tabs.map(tab => new URL(tab.url).searchParams.get('q')), reading, close: () => worker.evaluate(ids => chrome.tabs.remove(ids), tabs.map(tab => tab.id)) };
+  };
+  const set = items => worker.evaluate(async items => { await chrome.storage.sync.set(items); await loadSettings(); }, items);
+  const menuSearch = (id, selectionText) => worker.evaluate(async info => onMenuClick({ frameId: 0, ...info }, (await chrome.tabs.query({ active: true, currentWindow: true }))[0]), { menuItemId: id, selectionText });
+
+  await set({ searchLines: true });
+  await page.goto(`${origin}/list`);
+  await page.bringToFront();
+  await delay(550);
+  const dragOverParts = async () => {
+    const box = await page.locator('#parts').boundingBox();
+    await page.mouse.move(box.x + 1, box.y + 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + box.height - 2, { steps: 12 });
+    await page.mouse.up();
+  };
+  const selectBox = async () => { await page.locator('#box').press('Control+End'); await page.keyboard.press('Control+Shift+Home'); };
+  for (const [select, expected] of [[dragOverParts, ['alpha', 'beta', 'gamma']], [selectBox, ['one', 'two']]]) {
+    const lines = await newTabs(async () => {
+      await select();
+      await delay(300);
+      for (const key of ['Tab', 'Home', 'Enter']) await page.keyboard.press(key);
+    }, expected.length);
+    assert.deepEqual(lines.words, expected);
+    assert.equal(lines.reading.url, `${origin}/list`);
+    await lines.close();
+  }
+  await set({ searchLines: false });
+  passed('Each selected line gets its own search, from a page and from a text box');
+
+  await set({ searchAll: true });
+  await page.goto(`${origin}/keys`);
+  await delay(550);
+  const every = await newTabs(async () => {
+    await page.locator('#notes').press('End');
+    await page.locator('#notes').press('Shift+Home');
+    await waitFor(() => page.locator('bs-quickmenu').count(), 'Quick Menu did not appear');
+    await delay(250);
+    for (const key of ['Tab', 'End', 'Enter']) await page.keyboard.press(key);
+  }, 3);
+  assert.equal(new Set(every.tabs.map(tab => tab.groupId)).size, 1);
+  assert.ok(every.tabs[0].groupId >= 0, 'The results are in no group');
+  await every.close();
+  await set({ searchAll: false });
+  passed('Search All in the Quick Menu opens every engine and groups the results');
+
+  // The menu of a frame is drawn inside it. Its shadow root is closed, so ask the page what's on top at that spot.
+  await page.goto(`${origin}/frames`);
+  await delay(700);
+  const frames = [page.mainFrame(), ...['same', 'other', 'inline'].map(name => page.frame({ name }))];
+  const menuShown = frame => frame.evaluate(() => {
+    const box = document.querySelector('bs-quickmenu')?.getBoundingClientRect();
+    return Boolean(box) && document.elementFromPoint(box.left + 12, box.top + 12)?.localName === 'bs-quickmenu';
+  });
+  for (const frame of frames) {
+    await frame.locator('#selection').click({ clickCount: 3 });
+    await delay(300);
+    assert.deepEqual(await Promise.all(frames.map(menuShown)), frames.map(other => other === frame), `Quick Menu in "${frame.name()}"`);
+  }
+  await screenshot(page, 'quick-menu-frames');
+  const inFrame = await newTabs(async () => {
+    const box = await frames.at(-1).locator('bs-quickmenu').boundingBox();
+    await page.mouse.click(box.x + 18, box.y + 18);
+  }, 1);
+  assert.equal(inFrame.words[0], 'CSS grid layout');
+  await inFrame.close();
+  passed('The Quick Menu opens in the frame that holds the selection and closes in the others');
+
+  await page.goto(origin);
+  await delay(550);
+  for (const from of [true, false]) {
+    await set({ siteRules: [{ pattern: '127.0.0.1', type: 'exact', action: 'fg', ...(from && { from }) }, { pattern: 'plain.test', type: 'exact', action: 'bg' }] });
+    await page.evaluate(() => { document.getElementById('new-tab').href = 'http://plain.test/'; });
+    const link = await newTabs(() => page.locator('#new-tab').click(), 1);
+    assert.equal(link.tabs[0].active, from, from ? 'The rule for the page that opens the tab did not count' : 'A rule for tabs going to a site also counted for tabs from it');
+    await link.close();
+    await page.bringToFront();
+    await delay(300);
+  }
+  await set({ siteRules: [] });
+  passed('A rule set to "From this site" goes by the page that opens the tab');
+
+  // Playwright now and then loses a request the browser itself starts in a blank tab. The proxy lets nothing out either way.
+  await context.unroute('**/*', intercept);
+  const own = await newTabs(async () => { await set({ enabledEngines: ['browser_default'] }); await menuSearch('search_browser_default', 'css & grid'); }, 1);
+  assert.deepEqual([own.words, own.tabs[0].active, own.reading.url], [['css & grid'], false, origin + '/']);
+  report.destinations.push(own.tabs[0].url);
+  await own.close();
+  await context.route('**/*', intercept);
+  passed("The browser's own default engine searches in a background tab");
+
+  await set({ enabledEngines: ['google'], fgEngines: [], windowEngines: [], besideEngines: [] });
+  await popup.reload();
+  const target = popup.locator('[data-engine-id="google"] .bg-badge');
+  await target.waitFor();
+  const canSplit = await worker.evaluate(() => typeof chrome.tabs.createSplit === 'function');
+  for (const label of ['FG', 'WIN', ...(canSplit ? ['BESIDE'] : ['BG'])]) {
+    await target.click();
+    await waitFor(async () => await target.textContent() === label, `The button did not change to ${label}`);
+  }
+  await screenshot(popup, 'settings-beside');
+  if (canSplit) {
+    await page.bringToFront();
+    const first = await newTabs(() => menuSearch('search_google', 'first'), 1);
+    assert.ok(first.reading.splitViewId >= 0, 'The page is not in a split view');
+    assert.deepEqual([first.tabs[0].splitViewId, first.reading.url], [first.reading.splitViewId, origin + '/']);
+    const second = await newTabs(() => menuSearch('search_google', 'second'), 1);
+    assert.deepEqual([second.tabs[0].splitViewId, second.reading.url], [second.reading.splitViewId, origin + '/']);
+    assert.equal(await worker.evaluate(async id => (await chrome.tabs.get(id)).splitViewId, first.tabs[0].id), -1, 'The earlier result is still beside a page');
+    await second.close();
+    await first.close();
+    const pinned = await worker.evaluate(async id => (await chrome.tabs.update(id, { pinned: true })).pinned, second.reading.id);
+    const besidePinned = await newTabs(() => menuSearch('search_google', 'third'), 1);
+    report.besidePinned = { pinned, split: besidePinned.reading.splitViewId, result: { pinned: besidePinned.tabs[0].pinned, active: besidePinned.tabs[0].active } };
+    await besidePinned.close();
+    await worker.evaluate(id => chrome.tabs.update(id, { pinned: false }), second.reading.id);
+    passed('A result set to BESIDE shares the place of the page, and the next one replaces it');
+  }
+  await set({ enabledEngines: ['google', 'github', 'youtube'], besideEngines: [], windowEngines: [] });
+
+  await popup.reload();
+  await popup.locator('[data-engine-id="google"]').waitFor();
+  const extra = { enabledEngines: ['custom_1'], customEngines: [{ id: 'custom_1', name: 'Parts shop', url: 'https://parts.example.org/?q=%s', color: '#fab387' }], themeMode: 'light', quickMenu: false };
+  const [chooser] = await Promise.all([popup.waitForEvent('filechooser'), popup.locator('#addConfig').click()]);
+  await chooser.setFiles({ name: 'extra.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(extra)) });
+  await popup.locator('[data-engine-id="custom_1"]').waitFor();
+  const merged = await worker.evaluate(() => chrome.storage.sync.get(['enabledEngines', 'themeMode', 'quickMenu']));
+  assert.deepEqual(merged, { enabledEngines: ['google', 'github', 'youtube', 'custom_1'], themeMode: 'dark', quickMenu: true });
+  await popup.locator('#bs-toast button').click();
+  await popup.locator('[data-engine-id="custom_1"]').waitFor({ state: 'detached' });
+  passed('A file added to the settings brings its engine and changes nothing else');
 
   // A page served over plain HTTP has no clipboard to read, so this never touches the real one.
   const plain = await context.newPage();
