@@ -448,7 +448,7 @@ test('Edit and search opens the side panel with the text in its box', async () =
     Object.assign(bg.ctx.chrome, firefox ? { sidebarAction: { open } } : { sidePanel: { open } });
     await settle();
     assert.deepEqual(plain(bg.menus.filter(item => item.contexts.includes('selection')).map(item => item.title || item.type)), ['BackgroundSearch "%s"', 'Edit and search', 'separator', 'Google']);
-    bg.events.contextClick({ menuItemId: 'bs_edit', selectionText: 'css grid ' }, readingTab);
+    bg.events.contextClick({ menuItemId: 'bs_edit', selectionText: firefox ? 'css\r\ngrid ' : 'css grid ' }, readingTab);
     assert.deepEqual(opened, [firefox ? 'sidebar' : { windowId: 1 }], 'the browser refuses once anything else has come first');
     await settle();
     const { panelText } = plain(bg.stored.session);

@@ -633,7 +633,8 @@ api.contextMenus.onClicked.addListener((info, tab) => {
 async function editInPanel(text, tab) {
   try {
     const opened = api.sidebarAction ? api.sidebarAction.open() : api.sidePanel.open({ windowId: tab.windowId });
-    await Promise.all([opened, api.storage.session.set({ panelText: { text: text.trim(), windowId: tab.windowId } })]);
+    // Firefox keeps line breaks in the selected text. The panel's one-line box would drop them and join the words.
+    await Promise.all([opened, api.storage.session.set({ panelText: { text: text.trim().replace(/\s*[\r\n]+\s*/g, " "), windowId: tab.windowId } })]);
   } catch (error) {
     console.error("The side panel did not open", error);
     await api.storage.session.remove("panelText");
